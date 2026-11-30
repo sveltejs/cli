@@ -10,9 +10,6 @@
 		"!dist/**/*.spec.*"
 	],
 	"type": "module",
-	"sideEffects": [
-		"**/*.css"
-	],
 	"types": "./dist/index.d.ts",
 	"svelte": "./dist/index.js",
 	"imports": {
