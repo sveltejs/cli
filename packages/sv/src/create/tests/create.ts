@@ -1,10 +1,42 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
 import * as find from 'empathic/find';
 import { exec, type Result } from 'tinyexec';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { createProject } from '../../cli/create.ts';
 import { type LanguageType, type TemplateType } from '../index.ts';
+
+/**
+ * The CLI prints through clack, which writes directly to `process.stdout`.
+ * Vitest's `--silent` only intercepts `console.*`, so in-process invocations
+ * would otherwise leak CLI output (prompt trees, spinners, ANSI cursor codes)
+ * into the test logs. Silence it while the invocation runs and only surface
+ * the captured output if it fails.
+ */
+async function silenceOutput<T>(fn: () => Promise<T>): Promise<T> {
+	const originalStdout = process.stdout.write;
+	const originalStderr = process.stderr.write;
+	const captured: string[] = [];
+	const stub = (chunk: Uint8Array | string): boolean => {
+		captured.push(chunk.toString());
+		return true;
+	};
+	process.stdout.write = stub;
+	process.stderr.write = stub;
+	try {
+		return await fn();
+	} catch (error) {
+		const output = captured.join('');
+		if (output.length > 0) {
+			(error as Error).message += `\n\n--- captured CLI output ---\n${output}`;
+		}
+		throw error;
+	} finally {
+		process.stdout.write = originalStdout;
+		process.stderr.write = originalStderr;
+	}
+}
 
 const ROOT = path.dirname(find.up('pnpm-workspace.yaml', { cwd: import.meta.dirname })!);
 const TEMPLATES_DIR = path.resolve(ROOT, 'packages', 'sv', 'src', 'create', 'templates');
@@ -47,17 +79,19 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 			fs.mkdirSync(path.dirname(ignoredArtifact), { recursive: true });
 			fs.writeFileSync(ignoredArtifact, '{"ignored":true}');
 
-			await createProject(cwd, {
-				types,
-				addOns: true,
-				add: ['prettier', 'eslint'],
-				install: true,
-				packageManager: 'pnpm',
-				template,
-				fromPlayground: undefined,
-				dirCheck: false,
-				downloadCheck: false
-			});
+			await silenceOutput(() =>
+				createProject(cwd, {
+					types,
+					addOns: true,
+					add: ['prettier', 'eslint'],
+					install: true,
+					packageManager: 'pnpm',
+					template,
+					fromPlayground: undefined,
+					dirCheck: false,
+					downloadCheck: false
+				})
+			);
 
 			describe('prettier ignore', () => {
 				test(`${template}-${types}`, () => {
@@ -65,16 +99,18 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 				});
 			});
 		} else {
-			await createProject(cwd, {
-				types,
-				addOns: true,
-				add: ['eslint'],
-				install: false,
-				template,
-				fromPlayground: undefined,
-				dirCheck: false,
-				downloadCheck: false
-			});
+			await silenceOutput(() =>
+				createProject(cwd, {
+					types,
+					addOns: true,
+					add: ['eslint'],
+					install: false,
+					template,
+					fromPlayground: undefined,
+					dirCheck: false,
+					downloadCheck: false
+				})
+			);
 		}
 
 		const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'));
