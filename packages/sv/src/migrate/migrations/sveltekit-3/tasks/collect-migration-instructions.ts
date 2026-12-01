@@ -195,11 +195,7 @@ const file = asset('foo.png');\n` +
 		checks: [
 			{
 				include: CODE_FILES,
-				patterns: [
-					/^(?=[\s\S]*['"]@sveltejs\/kit['"])(?=[\s\S]*\berror\s*\([0-9]+,\s*{)/,
-					'data-sveltekit-noscroll',
-					'data-sveltekit-keepfocus'
-				]
+				patterns: [/^(?=[\s\S]*['"]@sveltejs\/kit['"])(?=[\s\S]*\berror\s*\([0-9]+,\s*{)/]
 			}
 		],
 		summary: 'Signature of `error(...)` from `@sveltejs/kit` has changed.',
