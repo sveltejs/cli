@@ -413,3 +413,8 @@ export async function runAndValidateVerifications(verifications: Verification[])
 export function isNodeError(err: unknown): err is Error & NodeJS.ErrnoException {
 	return err instanceof Error;
 }
+
+/** Windows requires admin privileges or Developer Mode to create symlinks. */
+export function isSymlinkPermissionError(err: unknown): boolean {
+	return isNodeError(err) && (err.code === 'EPERM' || err.code === 'EACCES');
+}

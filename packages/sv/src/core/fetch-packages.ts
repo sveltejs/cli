@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { platform } from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
@@ -133,12 +132,7 @@ export async function downloadPackage(options: DownloadOptions): Promise<AddonDe
 		try {
 			fs.symlinkSync(options.path, dest, 'dir');
 		} catch (error) {
-			// Windows requires admin privileges for symlinks
-			if (
-				platform() === 'win32' &&
-				common.isNodeError(error) &&
-				(error.code === 'EPERM' || error.code === 'EACCES')
-			) {
+			if (common.isSymlinkPermissionError(error)) {
 				// fall back to copying the directory
 				copyDirectorySync(options.path, dest);
 			} else {

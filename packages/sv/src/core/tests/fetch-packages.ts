@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
 import { buffer } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { packTar } from 'modern-tar/fs';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { isSymlinkPermissionError } from '../common.ts';
 import { downloadPackage, hasSvExport, importAddonCode, verifyPackage } from '../fetch-packages.ts';
 
 // add-ons are imported by bare specifier, so fixtures have to live where `sv` resolves from
@@ -160,13 +162,25 @@ describe('importAddonCode', () => {
 });
 
 describe('downloadPackage', () => {
-	it('replaces a stale `file:` symlink instead of writing through it', async () => {
+	it('replaces a stale `file:` symlink instead of writing through it', async (ctx) => {
 		const name = `${PREFIX}${counter++}`;
 		const localDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-addon-local-'));
 		const marker = path.join(localDir, 'local-only.txt');
 		fs.writeFileSync(marker, 'do not clobber me');
 		// simulate the symlink left behind by a previous `sv add file:...`
-		fs.symlinkSync(localDir, path.join(NODE_MODULES, name), 'dir');
+		try {
+			fs.symlinkSync(localDir, path.join(NODE_MODULES, name), 'dir');
+		} catch (error) {
+			if (!isSymlinkPermissionError(error)) throw error;
+
+			if (process.env.CI) {
+				throw new Error('Directory symlink creation failed in CI', { cause: error });
+			}
+
+			// skipped for local runs
+			fs.rmSync(localDir, { recursive: true, force: true });
+			ctx.skip();
+		}
 
 		const pkgJson = JSON.stringify({
 			name,
