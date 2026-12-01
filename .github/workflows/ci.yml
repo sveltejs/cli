@@ -56,6 +56,8 @@ jobs:
         with:
           cache: true
       - run: pnpm build
+      # should be 22.17, but `tsdown` itself and `tsdown` devExports prevents this
+      - run: pnpm runtime set node 22.18 -g
       - run: pnpm test:ci
   addon-integration-tests:
     if: >-
@@ -72,4 +74,6 @@ jobs:
           cache: true
       - run: pnpm exec playwright install chromium
       - run: pnpm build
+      # should be 22.17, but `tsdown` itself and `tsdown` devExports prevents this
+      - run: pnpm runtime set node 22.18 -g
       - run: pnpm test:addons
