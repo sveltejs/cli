@@ -60,10 +60,11 @@ beforeAll(async () => {
 }, 60000);
 
 /**
- * Tests in different templates can be run concurrently for a nice speedup locally, but tests within a template must be run sequentially.
- * It'd be better to group tests by template, but vitest doesn't support that yet.
+ * Each project (template + language) gets its own directory, tests for
+ * different projects can run concurrently for a nice speedup locally, but tests
+ * within a project must be run sequentially.
  */
-const script_test_map = new Map<string, Array<[string, () => Result]>>();
+const project_test_map = new Map<string, Array<[string, () => Result]>>();
 
 const templates = fs.readdirSync(TEMPLATES_DIR) as TemplateType[];
 
@@ -71,7 +72,8 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 	if (template[0] === '.') continue;
 
 	for (const types of ['checkjs', 'typescript', 'none'] as LanguageType[]) {
-		const cwd = path.join(TEST_DIR, `${template}-${types}`);
+		const project = `${template}-${types}`;
+		const cwd = path.join(TEST_DIR, project);
 		fs.rmSync(cwd, { recursive: true, force: true });
 
 		if (template === 'demo' && types === 'typescript') {
@@ -122,12 +124,12 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 		);
 
 		for (const script of scripts_to_test) {
-			const tests = script_test_map.get(script) ?? [];
+			const tests = project_test_map.get(project) ?? [];
 			tests.push([
-				`${template}-${types}`,
+				script,
 				() => exec('pnpm', [script], { nodeOptions: { cwd }, throwOnError: true })
 			]);
-			script_test_map.set(script, tests);
+			project_test_map.set(project, tests);
 		}
 
 		if (template === 'demo') {
@@ -153,9 +155,11 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 }
 
 describe.concurrent('create scripts', { timeout: 61_000 }, () => {
-	for (const [script, tests] of script_test_map) {
-		for (const [name, task] of tests) {
-			test(`${script} - ${name}`, task);
-		}
+	for (const [project, tests] of project_test_map) {
+		describe(project, () => {
+			for (const [script, task] of tests) {
+				test(script, { concurrent: false }, task);
+			}
+		});
 	}
 });
