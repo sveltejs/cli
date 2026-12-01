@@ -423,3 +423,8 @@ const REGEX_CONTROL_CHARS = /[\x00-\x1f\x7f\x80-\x9f]/g; // eslint-disable-line 
 export function stripControlChars(string: string): string {
 	return string.replaceAll(REGEX_CONTROL_CHARS, '');
 }
+
+/** Windows requires admin privileges or Developer Mode to create symlinks. */
+export function isSymlinkPermissionError(err: unknown): boolean {
+	return isNodeError(err) && (err.code === 'EPERM' || err.code === 'EACCES');
+}
