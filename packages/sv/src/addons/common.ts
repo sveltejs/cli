@@ -218,7 +218,7 @@ export function oxfmtConfigPath(): string {
  * Creates a `oxfmt.config.ts` file with our defaults. Bails (leaving the file untouched)
  * if a config is already defined.
  */
-export const createOxfmtConfig = (opts: { tailwind: boolean }): TransformFn =>
+export const createOxfmtConfig = (opts: { tailwind: boolean; stylesheet?: string }): TransformFn =>
 	transforms.script(({ ast, comments, js }) => {
 		if (ast.body.some((node) => node.type === 'ExportDefaultDeclaration')) {
 			log.warn(`A ${color.warning('oxfmt')} config already exists. Skipping initialization.`);
@@ -241,9 +241,16 @@ export const createOxfmtConfig = (opts: { tailwind: boolean }): TransformFn =>
 			"trailingComma: 'none'",
 			'printWidth: 100',
 			'svelte: true',
-			`ignorePatterns: [${ignorePatterns.join(', ')}]`,
-			...(opts.tailwind ? ['sortTailwindCSS: true'] : [])
+			`ignorePatterns: [${ignorePatterns.join(', ')}]`
 		];
+
+		if (opts.tailwind) {
+			if (opts.stylesheet) {
+				defaultConfig.push(`sortTailwindcss: {stylesheet: '${opts.stylesheet}'}`);
+			} else {
+				defaultConfig.push('sortTailwindcss: true');
+			}
+		}
 
 		js.common.appendFromString(ast, {
 			comments,
@@ -255,14 +262,13 @@ export const createOxfmtConfig = (opts: { tailwind: boolean }): TransformFn =>
 				});
 			`
 		});
-		// TODO: handle prettier in case it is already added
 	});
 
 /**
  * Augments an existing `oxfmt.config.ts` config object with the tailwindcss setting.
  * Used when oxfmt was added before tailwindcss.
  */
-export const addOxfmtTailwind = (): TransformFn =>
+export const addOxfmtTailwind = (opts: { stylesheet: string }): TransformFn =>
 	transforms.script(({ ast, js }) => {
 		if (!ast.body.some((node) => node.type === 'ExportDefaultDeclaration')) return false;
 
@@ -277,10 +283,24 @@ export const addOxfmtTailwind = (): TransformFn =>
 			fallback: js.object.create({})
 		});
 
-		js.object.property(config, {
-			name: 'sortTailwindCSS',
-			fallback: js.common.createLiteral(true)
-		});
+		const hasSortTailwindcss = config.properties.some(
+			(p) =>
+				p.type === 'Property' && p.key.type === 'Identifier' && p.key.name === 'sortTailwindcss'
+		);
+
+		if (!hasSortTailwindcss) {
+			if (opts.stylesheet) {
+				js.object.property(config, {
+					name: 'sortTailwindcss',
+					fallback: js.object.create({ stylesheet: opts.stylesheet })
+				});
+			} else {
+				js.object.property(config, {
+					name: 'sortTailwindcss',
+					fallback: js.common.createLiteral(true)
+				});
+			}
+		}
 	});
 
 /**

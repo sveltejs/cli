@@ -138,7 +138,10 @@ const addon: Addon<AddonOptions<TailwindcssOptions>, 'tailwindcss'> = defineAddo
 		}
 
 		if (oxfmtInstalled) {
-			sv.file(oxfmtConfigPath(), addOxfmtTailwind());
+			sv.file(
+				oxfmtConfigPath(),
+				addOxfmtTailwind({ stylesheet: file.getRelative({ to: file.stylesheet }) })
+			);
 		}
 	}
 });

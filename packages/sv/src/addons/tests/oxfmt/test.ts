@@ -53,10 +53,10 @@ test.concurrent.for(testCases)(
 
 			const { default: config } = await import(path.resolve(cwd, oxfmtConfigPath()));
 			expect(config).toHaveProperty('svelte', true);
-			expect(config).not.toHaveProperty('sortTailwindCSS');
+			expect(config).not.toHaveProperty('sortTailwindcss');
 		} else if (testCase.kind.type === 'with-tailwindcss') {
 			const { default: config } = await import(path.resolve(cwd, oxfmtConfigPath()));
-			expect(config).toHaveProperty('sortTailwindCSS', true);
+			expect(config).toHaveProperty('sortTailwindcss', true);
 		}
 	}
 );
