@@ -304,11 +304,7 @@ const addon: Addon<AddonOptions<MdsvexOptions>, typeof ADDON_IDS.mdsvex> = defin
 			sv.file(prettierConfigPath(), addPrettierMdsvex);
 		}
 	},
-	nextSteps: () => [
-		`Install the mdsvex extension for VS Code: ${color.website(
-			'https://marketplace.visualstudio.com/items?itemName=mdsvex.vscode-pfm'
-		)}`
-	]
+	nextSteps: () => [`Docs: ${color.website('https://mdsvex.pngwn.at/docs')}`]
 });
 
 export default addon;
