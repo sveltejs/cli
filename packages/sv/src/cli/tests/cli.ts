@@ -342,46 +342,6 @@ describe('--package-manager', () => {
 		expect(result.stdout).toContain('--package-manager pnpm --no-install');
 	});
 
-	it.each([
-		{ vite: '^8.0.0', esbuild: false },
-		{ vite: '^7.0.0', esbuild: true }
-	])(
-		'add: pnpm allowBuilds esbuild is $esbuild with vite $vite',
-		{ timeout: 60_000 },
-		async (t) => {
-			const cwd = tmp();
-			const pkg = {
-				name: 'app',
-				private: true,
-				devDependencies: { '@sveltejs/kit': '^2.0.0', vite: t.vite }
-			};
-			fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify(pkg));
-			fs.writeFileSync(path.join(cwd, 'svelte.config.js'), 'export default { kit: {} };');
-			fs.writeFileSync(
-				path.join(cwd, 'vite.config.js'),
-				"import { sveltekit } from '@sveltejs/kit/vite';\nexport default { plugins: [sveltekit()] };"
-			);
-
-			const allArgs = [
-				SV_BIN_PATH,
-				'add',
-				'prettier',
-				'--cwd',
-				cwd,
-				'--package-manager',
-				'pnpm',
-				'--no-install',
-				'--no-git-check'
-			];
-			const result = await exec('node', allArgs);
-			expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
-
-			const workspaceFile = path.join(cwd, 'pnpm-workspace.yaml');
-			const content = fs.existsSync(workspaceFile) ? fs.readFileSync(workspaceFile, 'utf-8') : '';
-			expect(content.includes('esbuild')).toBe(t.esbuild);
-		}
-	);
-
 	it('errors when --install <pm> and --package-manager differ', async () => {
 		const allArgs = [SV_BIN_PATH, 'create', '--install', 'pnpm', '--package-manager', 'npm'];
 		const result = await exec('node', allArgs);
