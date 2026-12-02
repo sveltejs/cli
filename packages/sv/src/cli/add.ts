@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { isDeepStrictEqual } from 'node:util';
 import * as p from '@clack/prompts';
-import { color, resolveCommandArray } from '@sveltejs/sv-utils';
+import { coerceVersion, color, resolveCommandArray } from '@sveltejs/sv-utils';
 import { Command } from 'commander';
 import * as pkg from 'empathic/package';
 import * as v from 'valibot';
@@ -846,7 +846,11 @@ export async function runAddonsApply({
 		packageManager = await packageManagerPrompt(options.cwd);
 	}
 
-	addAllowBuilds({ cwd: workspace.cwd, packageManager, packages: ['esbuild'] });
+	const vite = workspace.dependencyVersion('vite');
+	const viteMajor = vite ? coerceVersion(vite).major : undefined;
+	if (viteMajor && viteMajor < 8) {
+		addAllowBuilds({ cwd: workspace.cwd, packageManager, packages: ['esbuild'] });
+	}
 
 	const argsFormattedAddons: string[] = [];
 	for (const loaded of successfulAddons) {
