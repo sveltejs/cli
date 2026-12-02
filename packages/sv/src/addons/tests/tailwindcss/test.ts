@@ -9,7 +9,8 @@ const { test, prepareServer, testCases } = setupTest(
 		kinds: [
 			{ type: 'none', options: { tailwindcss: { plugins: [] } } },
 			{ type: 'typography', options: { tailwindcss: { plugins: ['typography'] } } }
-		]
+		],
+		install: true
 	}
 );
 

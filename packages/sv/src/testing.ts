@@ -193,6 +193,10 @@ export type SetupTestOptions<Addons extends AddonMap> = {
 	kinds: Array<AddonTestCase<Addons>['kind']>;
 	filter?: (addonTestCase: AddonTestCase<Addons>) => boolean;
 	browser?: boolean;
+	/**
+	 * @default false
+	 */
+	install?: boolean;
 	preAdd?: (o: { addonTestCase: AddonTestCase<Addons>; cwd: string }) => Promise<void> | void;
 };
 
@@ -303,6 +307,7 @@ export function createSetupTest(
 		const variants = inject('variants');
 
 		const withBrowser = options?.browser ?? true;
+		const withInstall = options?.install ?? false;
 
 		let create: ReturnType<typeof createProject>;
 		let browser: Awaited<ReturnType<typeof import('@playwright/test').chromium.launch>>;
@@ -377,12 +382,14 @@ export function createSetupTest(
 				addAllowBuilds({ cwd, packageManager: 'pnpm', packages: ['esbuild'] });
 			}
 
-			const installDir = path.resolve(cwd, testName);
-			const install = await exec('pnpm', ['install'], { nodeOptions: { cwd: installDir } });
-			if (install.exitCode !== 0) {
-				throw new Error(
-					`pnpm install failed in ${installDir}\n  stdout: ${install.stdout}\n  stderr: ${install.stderr}`
-				);
+			if (withInstall) {
+				const installDir = path.resolve(cwd, testName);
+				const install = await exec('pnpm', ['install'], { nodeOptions: { cwd: installDir } });
+				if (install.exitCode !== 0) {
+					throw new Error(
+						`pnpm install failed in ${installDir}\n  stdout: ${install.stdout}\n  stderr: ${install.stderr}`
+					);
+				}
 			}
 		});
 

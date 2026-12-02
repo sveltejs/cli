@@ -6,7 +6,7 @@ import { setupTest } from '../_setup/suite.ts';
 
 const { test, testCases } = setupTest(
 	{ eslint },
-	{ kinds: [{ type: 'default', options: { eslint: {} } }], browser: false }
+	{ kinds: [{ type: 'default', options: { eslint: {} } }], browser: false, install: true }
 );
 
 test.concurrent.for(testCases)('eslint $variant', (testCase, { expect, ...ctx }) => {

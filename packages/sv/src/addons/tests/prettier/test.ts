@@ -25,6 +25,7 @@ const { test, testCases } = setupTest(
 			{ type: 'mdsvex', options: { prettier: {} } }
 		],
 		browser: false,
+		install: true,
 		filter: (addonTestCase) =>
 			// Make '*-eslint' kinds only run once, on the 'vite-js' variant
 			(!addonTestCase.kind.type.endsWith('-eslint') && addonTestCase.kind.type !== 'mdsvex') ||

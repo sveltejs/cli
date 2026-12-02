@@ -12,7 +12,8 @@ const { test, testCases, prepareServer } = setupTest(
 		kinds: [
 			{ type: 'default', options: { paraglide: { demo: true, languageTags: langs.join(',') } } }
 		],
-		filter: (addonTestCase) => addonTestCase.variant.includes('kit')
+		filter: (addonTestCase) => addonTestCase.variant.includes('kit'),
+		install: true
 	}
 );
 

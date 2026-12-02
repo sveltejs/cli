@@ -18,7 +18,8 @@ const { test, testCases, prepareServer } = setupTest(
 				}
 			}
 		],
-		filter: (addonTestCase) => addonTestCase.variant.includes('kit')
+		filter: (addonTestCase) => addonTestCase.variant.includes('kit'),
+		install: true
 	}
 );
 
