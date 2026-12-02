@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { isDeepStrictEqual } from 'node:util';
 import * as p from '@clack/prompts';
-import { color, resolveCommandArray } from '@sveltejs/sv-utils';
+import { color, isVersionUnsupportedBelow, resolveCommandArray } from '@sveltejs/sv-utils';
 import { Command } from 'commander';
 import * as pkg from 'empathic/package';
 import * as v from 'valibot';
@@ -846,7 +846,11 @@ export async function runAddonsApply({
 		packageManager = await packageManagerPrompt(options.cwd);
 	}
 
-	addAllowBuilds({ cwd: workspace.cwd, packageManager, packages: ['esbuild'] });
+	// Vite 8 ships rolldown instead of `esbuild`, so there is nothing to allow
+	const vite = workspace.dependencyVersion('vite');
+	if (!vite || isVersionUnsupportedBelow(vite, '8.0.0') !== false) {
+		addAllowBuilds({ cwd: workspace.cwd, packageManager, packages: ['esbuild'] });
+	}
 
 	const argsFormattedAddons: string[] = [];
 	for (const loaded of successfulAddons) {
