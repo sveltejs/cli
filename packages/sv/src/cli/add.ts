@@ -3,12 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { isDeepStrictEqual } from 'node:util';
 import * as p from '@clack/prompts';
-import {
-	coerceVersion,
-	color,
-	isVersionUnsupportedBelow,
-	resolveCommandArray
-} from '@sveltejs/sv-utils';
+import { coerceVersion, color, resolveCommandArray } from '@sveltejs/sv-utils';
 import { Command } from 'commander';
 import * as pkg from 'empathic/package';
 import * as v from 'valibot';
