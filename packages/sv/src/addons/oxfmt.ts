@@ -1,6 +1,6 @@
 import { transforms } from '@sveltejs/sv-utils';
 import { defineAddon } from '../core/config.ts';
-import { createOxfmtConfig, oxfmtConfigPath } from './common.ts';
+import { addToTypeConfigInclude, createOxfmtConfig, oxfmtConfigPath } from './common.ts';
 import { ADDON_IDS } from './ids.ts';
 
 export default defineAddon({
@@ -8,7 +8,7 @@ export default defineAddon({
 	shortDescription: 'formatter',
 	homepage: 'https://oxc.rs/docs/guide/usage/formatter.html',
 	options: {},
-	run: ({ sv, dependencyVersion, file }) => {
+	run: ({ sv, cwd, language, dependencyVersion, file }) => {
 		const tailwindcssInstalled = Boolean(dependencyVersion('tailwindcss'));
 
 		sv.devDependency('oxfmt', '^0.70.0');
@@ -35,5 +35,13 @@ export default defineAddon({
 				json.arrayUpsert(data, 'recommendations', 'oxc.oxc-vscode');
 			})
 		);
+
+		addToTypeConfigInclude({
+			sv,
+			cwd,
+			language,
+			kitVersion: dependencyVersion('@sveltejs/kit'),
+			entry: oxfmtConfigPath()
+		});
 	}
 });
