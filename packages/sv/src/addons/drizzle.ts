@@ -12,7 +12,7 @@ import {
 	svelteConfig,
 	defineEnv,
 	isKit3,
-	pnpm
+	pm
 } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions, OptionValues } from '../core/options.ts';
@@ -128,34 +128,32 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 				return cancel(`Preexisting ${fileType} file at '${filePath}'`);
 			}
 		}
-		sv.devDependency('drizzle-orm', '^0.45.2');
-		sv.devDependency('drizzle-kit', '^0.31.10');
+		sv.devDependency('drizzle-orm', '^0.45.4');
+		sv.devDependency('drizzle-kit', '^0.31.11');
 
 		// the `drizzle.config.${language}` reads `process.env` (and may use `node:sqlite`)
 		sv.devDependency('@types/node', getNodeTypesVersion());
 		addToTypeConfigType({ sv, cwd, language, entry: 'node' });
 
 		// MySQL
-		if (options.mysql === 'mysql2') sv.devDependency('mysql2', '^3.22.4');
-		if (options.mysql === 'planetscale') sv.devDependency('@planetscale/database', '^1.20.1');
+		if (options.mysql === 'mysql2') sv.devDependency('mysql2', '^3.26.0');
+		if (options.mysql === 'planetscale') sv.devDependency('@planetscale/database', '^2.0.0');
 
 		// PostgreSQL
-		if (options.postgresql === 'neon') sv.devDependency('@neondatabase/serverless', '^1.1.0');
-		if (options.postgresql === 'postgres.js') sv.devDependency('postgres', '^3.4.9');
+		if (options.postgresql === 'neon') sv.devDependency('@neondatabase/serverless', '^1.2.1');
+		if (options.postgresql === 'postgres.js') sv.devDependency('postgres', '^4.1.1');
 
 		// SQLite
 		if (options.sqlite === 'better-sqlite3') {
 			// not a devDependency due to bundling issues
-			sv.dependency('better-sqlite3', '^13.0.2');
+			sv.dependency('better-sqlite3', '^13.2.0');
 			sv.devDependency('@types/better-sqlite3', '^9.6.0');
 		}
 
 		if (options.sqlite === 'libsql' || options.sqlite === 'turso')
-			sv.devDependency('@libsql/client', '^0.17.3');
+			sv.devDependency('@libsql/client', '^0.18.0');
 
-		if (packageManager === 'pnpm') {
-			sv.file(file.findUp('pnpm-workspace.yaml'), pnpm.allowBuilds({ cwd, packages: ['esbuild'] }));
-		}
+		pm.allowBuilds({ sv, file, cwd, packageManager, packages: ['esbuild'] });
 
 		sv.file('.env', generateEnv(options, false));
 		sv.file('.env.example', generateEnv(options, true));
@@ -605,7 +603,11 @@ const generateEnv: GenerateEnv = (opts, isExample) =>
 		if (opts.docker) {
 			const protocol = opts.database === 'mysql' ? 'mysql' : 'postgres';
 			const port = PORTS[opts.database];
-			value = `"${protocol}://root:mysecretpassword@localhost:${port}/local"`;
+			// mysql2 >= 3.26 refuses to fetch the server's RSA public key over a non-TLS connection,
+			// which the `caching_sha2_password` auth of the `mysql` docker image requires.
+			// It's safe to allow it here since we're connecting to a local container.
+			const params = opts.database === 'mysql' ? '?allowPublicKeyRetrieval=true' : '';
+			value = `"${protocol}://root:mysecretpassword@localhost:${port}/local${params}"`;
 		} else if (['better-sqlite3', 'libsql', 'node-sqlite'].includes(opts.sqlite)) {
 			value = opts.sqlite === 'libsql' ? 'file:local.db' : 'local.db';
 		} else if (opts.sqlite === 'turso') {

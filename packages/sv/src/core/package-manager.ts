@@ -8,7 +8,8 @@ import {
 	commandExists,
 	color,
 	detect,
-	pnpm,
+	isVersionUnsupportedBelow,
+	pm,
 	resolveCommand,
 	transforms,
 	type TransformFn
@@ -16,6 +17,7 @@ import {
 import { Option } from 'commander';
 import * as find from 'empathic/find';
 import { exec } from 'tinyexec';
+import { errorAndExit } from './common.ts';
 
 export const AGENT_NAMES: AgentName[] = AGENTS.filter(
 	(agent): agent is AgentName => !agent.includes('@')
@@ -25,6 +27,45 @@ export const installOption: Option = new Option(
 	'--install <package-manager>',
 	'installs dependencies with a specified package manager'
 ).choices(AGENT_NAMES);
+
+export const packageManagerOption: Option = new Option(
+	'--package-manager <package-manager>',
+	'package manager to use (combine with --no-install to skip installing)'
+).choices(AGENT_NAMES);
+
+export function hasInstallConflict(argv: string[]): boolean {
+	return (
+		argv.some((arg) => arg === '--install' || arg.startsWith('--install=')) &&
+		argv.includes('--no-install')
+	);
+}
+
+/** `--install <pm>` is shorthand for `--package-manager <pm>` with install on. */
+export function normalizeInstallFlags<
+	T extends { install: boolean | AgentName; packageManager?: AgentName }
+>({
+	install,
+	packageManager,
+	...rest
+}: T): Omit<T, 'install' | 'packageManager'> & { install: boolean; packageManager?: AgentName } {
+	if (typeof install === 'boolean') return { ...rest, install, packageManager };
+	if (packageManager && packageManager !== install) {
+		errorAndExit(
+			`The ${color.command(`--install ${install}`)} and ${color.command(
+				`--package-manager ${packageManager}`
+			)} options cannot be used together.`
+		);
+	}
+	return { ...rest, install: true, packageManager: install };
+}
+
+export function exitOnInstallConflict(argv: string[]): void {
+	if (hasInstallConflict(argv)) {
+		errorAndExit(
+			`The ${color.command('--install')} and ${color.command('--no-install')} options cannot be used together.`
+		);
+	}
+}
 
 export async function packageManagerPrompt(cwd: string): Promise<AgentName | undefined> {
 	const detected = await detect({ cwd });
@@ -129,17 +170,18 @@ function isInstalled(agent: AgentName): boolean {
 	return installed;
 }
 
-/**
- * `pnpm.allowBuilds` only transforms content. Add-ons get the read/write for free through
- * `sv.file`, but the CLI itself runs outside that pipeline, so it locates (or creates)
- * `pnpm-workspace.yaml` by hand.
- */
-export function addAllowBuildsIfPnpm(options: ProjectOptions & { packages: string[] }): void {
+/** The CLI runs outside the add-on pipeline, so it hands `pm.allowBuilds` a direct-to-disk `sv`. */
+export function addAllowBuilds(options: ProjectOptions & { packages: string[] }): void {
 	const { cwd, packageManager, packages } = options;
-	if (packageManager !== 'pnpm') return;
+	if (!packageManager) return;
 
-	const filePath = find.up('pnpm-workspace.yaml', { cwd }) ?? path.join(cwd, 'pnpm-workspace.yaml');
-	transformFile(filePath, pnpm.allowBuilds({ cwd, packages }));
+	pm.allowBuilds({
+		sv: { file: (filePath, edit) => transformFile(path.resolve(cwd, filePath), edit) },
+		file: { findUp: (name) => find.up(name, { cwd }) ?? path.join(cwd, name) },
+		cwd,
+		packageManager,
+		packages
+	});
 }
 
 type ProjectOptions = {
@@ -147,9 +189,15 @@ type ProjectOptions = {
 	packageManager: AgentName | null | undefined;
 };
 
+/** Before 10.5, `pnpm-workspace.yaml` must list `packages`, so a settings-only one breaks `pnpm install`. */
+function pnpmReadsWorkspaceSettings(cwd: string): boolean {
+	const detected = pm.version({ cwd, packageManager: 'pnpm' });
+	return !detected || !isVersionUnsupportedBelow(detected.version, '10.5.0');
+}
+
 /** pnpm >= 10.5 reads its settings from `pnpm-workspace.yaml`, others from `.npmrc`. */
 export function addEngineStrict(options: ProjectOptions): void {
-	if (options.packageManager === 'pnpm' && pnpm.supportsWorkspaceSettings(options.cwd)) {
+	if (options.packageManager === 'pnpm' && pnpmReadsWorkspaceSettings(options.cwd)) {
 		transformFile(
 			path.join(options.cwd, 'pnpm-workspace.yaml'),
 			transforms.yaml(({ data }) => data.set('engineStrict', true))

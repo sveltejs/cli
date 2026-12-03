@@ -1,7 +1,6 @@
-import { execSync } from 'node:child_process';
-import path from 'node:path';
-import { coerceVersion, isVersionUnsupportedBelow } from './semver.ts';
-import { transforms, type TransformFn } from './tooling/transforms.ts';
+import { isVersionUnsupportedBelow } from './semver.ts';
+import type { TransformFn } from './tooling/transforms.ts';
+import * as transforms from './tooling/transforms.ts';
 
 type YamlMap = {
 	get(key: string): unknown;
@@ -19,44 +18,16 @@ type YamlDoc = {
 	createNode(value: unknown, options?: { flow?: boolean }): unknown;
 };
 
-const versionByCwd = new Map<string, string | undefined>();
-
-/**
- * Detects the version of pnpm that would run in `cwd`. `pnpm --version` resolves
- * `packageManager` / `devEngines.packageManager` from there, so the invoker's pin does
- * not leak into the target project.
- *
- * Results are memoised per directory: pnpm self-manages versions, so a miss can download
- * a whole pnpm release before answering.
- */
-export function detectPnpmVersion(cwd: string): string | undefined {
-	const key = path.resolve(cwd);
-	if (versionByCwd.has(key)) return versionByCwd.get(key);
-
-	let version: string | undefined;
-	try {
-		const out = execSync('pnpm --version', {
-			encoding: 'utf-8',
-			stdio: ['ignore', 'pipe', 'ignore'],
-			cwd: key
-		});
-		version = coerceVersion(out.trim()).version;
-	} catch {
-		version = undefined;
-	}
-
-	versionByCwd.set(key, version);
-	return version;
-}
-
-export function detectPnpmMajor(cwd: string): number | undefined {
-	const version = detectPnpmVersion(cwd);
-	return version ? coerceVersion(version).major : undefined;
-}
-
 /** Before 10.5, `pnpm-workspace.yaml` must list `packages`, so a settings-only one breaks `pnpm install`. */
 export function readsWorkspaceSettings(version: string | undefined): boolean {
 	return !version || !isVersionUnsupportedBelow(version, '10.5.0');
+}
+
+/** `allowBuilds` landed in pnpm 10.26, older versions only read `onlyBuiltDependencies`. */
+export function allowBuildsByVersion(version: string | undefined, packages: string[]): TransformFn {
+	if (!readsWorkspaceSettings(version)) return () => false;
+	if (version && isVersionUnsupportedBelow(version, '10.26.0')) return writeLegacy(packages);
+	return writeAllowBuilds(packages);
 }
 
 export function writeAllowBuilds(packages: string[]): TransformFn {

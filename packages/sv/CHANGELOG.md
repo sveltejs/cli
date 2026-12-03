@@ -1,5 +1,91 @@
 # sv
 
+## 1.7.1
+
+### Patch Changes
+
+- feat(create): add `.cloudflare` to the template `.gitignore` ([#1504](https://github.com/sveltejs/cli/pull/1504))
+
+- fix(migrate): `sveltekit-3` now rewrites `$lib` imports in `.storybook/` ([#1507](https://github.com/sveltejs/cli/pull/1507))
+- Updated dependencies [[`6fac741`](https://github.com/sveltejs/cli/commit/6fac7411c26343a324a8348fbe806ade939c54eb)]:
+  - @sveltejs/sv-utils@1.1.4
+
+## 1.7.0
+
+### Minor Changes
+
+- feat(devtools): add DevTools as official add-on ([#1471](https://github.com/sveltejs/cli/pull/1471))
+
+### Patch Changes
+
+- fix(eslint): use `recommendedTypeChecked` in TypeScript projects ([#1497](https://github.com/sveltejs/cli/pull/1497))
+
+- chore(mdsvex): use stable releases ([#1496](https://github.com/sveltejs/cli/pull/1496))
+
+## 1.6.0
+
+### Minor Changes
+
+- feat(create, add): `--package-manager <pm>`, combine with `--no-install` to skip installing ([#1480](https://github.com/sveltejs/cli/pull/1480))
+
+- feat(addons): expose resolved setup options and `dependsOn` preferred options ([#1419](https://github.com/sveltejs/cli/pull/1419))
+
+- feat(mdsvex): use mdsvex next ([#1472](https://github.com/sveltejs/cli/pull/1472))
+
+### Patch Changes
+
+- feat(migrate): `-C` alias for `--cwd` ([#1481](https://github.com/sveltejs/cli/pull/1481))
+
+- fix(migrate): keep `undefined` in generated dynamic env schemas (`input => input`), so `A ?? B` fallbacks keep working ([#1483](https://github.com/sveltejs/cli/pull/1483))
+
+- fix(migrate): run `svelte-kit sync` from the project's installed bin (`pnpm exec`, not `pnpm dlx`) ([#1486](https://github.com/sveltejs/cli/pull/1486))
+
+- feat(migrate): searchable migration list ([#1490](https://github.com/sveltejs/cli/pull/1490))
+
+- fix(ai-tools): use the selected package manager for local MCP configuration ([#1489](https://github.com/sveltejs/cli/pull/1489))
+- Updated dependencies [[`80997e7`](https://github.com/sveltejs/cli/commit/80997e730f263bdde7569872d421c80c5d16b9d3)]:
+  - @sveltejs/sv-utils@1.1.3
+
+## 1.5.0
+
+### Minor Changes
+
+- feat(cli): add searchable multiselect options ([#1477](https://github.com/sveltejs/cli/pull/1477))
+
+### Patch Changes
+
+- fix(migrate): clear stale `.svelte-kit` files when migrating to SvelteKit 3 ([#1468](https://github.com/sveltejs/cli/pull/1468))
+
+- fix(migrate): flag obsolete `.svelte-kit` includes when migrating to SvelteKit 3 ([#1467](https://github.com/sveltejs/cli/pull/1467))
+
+- fix(better-auth): drop the `.ts` extension from `$lib` imports in SvelteKit 2 projects ([#1478](https://github.com/sveltejs/cli/pull/1478))
+
+- fix(better-auth): read the D1 binding from `cloudflare:workers` on SvelteKit 3 and add the `DB` binding to the wrangler config ([#1476](https://github.com/sveltejs/cli/pull/1476))
+
+- chore(deps): update dependencies ([#1469](https://github.com/sveltejs/cli/pull/1469))
+
+- fix(add): warn when an add-on's `@sveltejs/sv-utils` peer major differs from the one `sv` ships, and print the `npx sv@<version> add` command to rerun ([#1475](https://github.com/sveltejs/cli/pull/1475))
+- Updated dependencies [[`f47c7bd`](https://github.com/sveltejs/cli/commit/f47c7bde9f0446fd408b511a74471faf9e9b7f3c), [`3e57eee`](https://github.com/sveltejs/cli/commit/3e57eeec4ab1b04b0b558eb693b9a1c59bbac9ec)]:
+  - @sveltejs/sv-utils@1.1.2
+
+## 1.4.0
+
+### Minor Changes
+
+- feat(ai-tools): ask a separate question for `AGENTS.md` when needed ([#1454](https://github.com/sveltejs/cli/pull/1454))
+
+### Patch Changes
+
+- fix(sv check): only run `svelte-check` when it's installed in the project (global installs are ignored) ([#1460](https://github.com/sveltejs/cli/pull/1460))
+
+- fix(addons): import the `Handle` and `Reroute` types from `@sveltejs/kit` in SvelteKit 2 projects ([#1418](https://github.com/sveltejs/cli/pull/1418))
+
+- fix(migrate): mark `rewriteRelativeImportExtensions` with an `@migration-task` comment when the `lib-alias` task runs ([#1464](https://github.com/sveltejs/cli/pull/1464))
+
+- fix(create): print the directory when a conflict is detected and narrow conflict detection logic ([#1465](https://github.com/sveltejs/cli/pull/1465))
+- Updated dependencies [[`b680da8`](https://github.com/sveltejs/cli/commit/b680da84e8cb0fdb2da63bbaf8f7da3b9bace366)]:
+  - @sveltejs/sv-utils@1.1.1
+
 ## 1.3.0
 
 ### Minor Changes

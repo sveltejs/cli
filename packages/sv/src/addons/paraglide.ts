@@ -5,6 +5,7 @@ import {
 	dedent,
 	defineDemoPage,
 	isKit3,
+	resolveHooksTypesFrom,
 	resolveLibPrefix,
 	type SvelteAst,
 	transforms
@@ -73,9 +74,10 @@ const addon: Addon<AddonOptions<ParaglideOptions>, 'paraglide'> = defineAddon({
 		const lib = resolveLibPrefix(kitRange);
 		// kit 3 renamed the `Pathname` route type to `Path`
 		const pathType = isKit3(kitRange) ? 'Path' : 'Pathname';
+		const hooksTypesFrom = resolveHooksTypesFrom(kitRange);
 		const paraglideOutDir = `${directory.lib}/paraglide`;
 
-		sv.devDependency('@inlang/paraglide-js', '^2.18.2');
+		sv.devDependency('@inlang/paraglide-js', '^3.2.2');
 
 		// add the vite plugin
 		sv.file(
@@ -122,13 +124,13 @@ const addon: Addon<AddonOptions<ParaglideOptions>, 'paraglide'> = defineAddon({
 
 				if (language === 'ts') {
 					js.imports.addNamed(ast, {
-						from: '@sveltejs/kit/hooks',
+						from: hooksTypesFrom,
 						imports: ['Reroute'],
 						isType: true
 					});
 				} else {
 					js.common.addJsDocTypeComment(existingExport, comments, {
-						type: "import('@sveltejs/kit/hooks').Reroute"
+						type: `import('${hooksTypesFrom}').Reroute`
 					});
 				}
 			})
@@ -156,7 +158,8 @@ const addon: Addon<AddonOptions<ParaglideOptions>, 'paraglide'> = defineAddon({
 					language,
 					newHandleName: 'handleParaglide',
 					handleContent: hookHandleContent,
-					comments
+					comments,
+					kitVersion: kitRange
 				});
 			})
 		);
@@ -259,18 +262,24 @@ const addon: Addon<AddonOptions<ParaglideOptions>, 'paraglide'> = defineAddon({
 						from: `${lib}/paraglide/runtime.js`
 					});
 
-					// add localized message
-					let templateCode = "<h1>{m.hello_world({ name: 'SvelteKit User' })}</h1>";
-
 					// add links to other localized pages, the first one is the default
 					// language, thus it does not require any localized route
 					const links = validLanguageTags
 						.map((x) => `<button onclick={() => setLocale('${x}')}>${x}</button>`)
-						.join('');
-					templateCode += `<div>${links}</div>`;
+						.join('\n\t');
 
-					templateCode +=
-						'<p>If you use VSCode, install the <a href="https://marketplace.visualstudio.com/items?itemName=inlang.vs-code-extension" target="_blank">Sherlock i18n extension</a> for a better i18n experience.</p>';
+					const templateCode = dedent`
+						<h1>{m.hello_world({ name: 'SvelteKit User' })}</h1>
+
+						<div>
+							${links}
+						</div>
+
+						<p>
+							If you use VSCode, install the
+							<a href="https://marketplace.visualstudio.com/items?itemName=inlang.vs-code-extension" target="_blank">Sherlock i18n extension</a>
+							for a better i18n experience.
+						</p>`;
 
 					svelte.addFragment(ast, templateCode);
 				})

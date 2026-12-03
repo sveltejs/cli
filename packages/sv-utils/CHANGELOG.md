@@ -1,5 +1,31 @@
 # @sveltejs/sv-utils
 
+## 1.1.4
+
+### Patch Changes
+
+- fix: bump svelte to 5.58.1 so printed components keep their original whitespace ([#1493](https://github.com/sveltejs/cli/pull/1493))
+
+## 1.1.3
+
+### Patch Changes
+
+- fix(sv-utils): `pnpm.allowBuilds` writes the `allowBuilds` map from pnpm 10.26 (was 11) ([#1487](https://github.com/sveltejs/cli/pull/1487))
+
+## 1.1.2
+
+### Patch Changes
+
+- perf(sv-utils): make `transforms` treeshakable, so add-ons bundling sv-utils only ship what they use (up to 50x smaller) ([#1473](https://github.com/sveltejs/cli/pull/1473))
+
+- chore(deps): update dependencies ([#1469](https://github.com/sveltejs/cli/pull/1469))
+
+## 1.1.1
+
+### Patch Changes
+
+- feat(sv-utils): add `kitVersion` option to `kit.addHooksHandle` and a `resolveHooksTypesFrom` helper ([#1418](https://github.com/sveltejs/cli/pull/1418))
+
 ## 1.1.0
 
 ### Minor Changes
