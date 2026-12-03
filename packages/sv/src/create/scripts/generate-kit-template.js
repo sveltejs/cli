@@ -1,8 +1,8 @@
 // @ts-check
 import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { format } from 'oxfmt';
-import { transform } from 'sucrase';
 import oxfmtConfig from '../../../../../oxfmt.config.ts';
 import { mkdirp } from '../utils.ts';
 
@@ -13,13 +13,10 @@ const pkgRoot = path.resolve(import.meta.dirname, '..');
 
 /** @param {string} content */
 export async function strip_typescript(content) {
-	let { code } = transform(content, {
-		transforms: ['typescript'],
-		disableESTransforms: true
-	});
+	let code = stripTypeScriptTypes(content, { mode: 'strip' });
 
-	// sucrase leaves invalid class fields intact
-	code = code.replace(/^\s*[a-z]+;$/gm, '');
+	// `stripTypeScriptTypes` replace types with whitespace which we remove here
+	code = code.replace(/^[ \t]*[a-z]+[ \t]*;[ \t]*$/gm, '');
 
 	// Replace "local import" that ends with ".ts" to ".js"
 	code = code.replace(/import (.+?) from ['"](.+?)\.ts['"]/g, 'import $1 from "$2.js"');
@@ -189,9 +186,8 @@ export async function generate_kit_template(dist) {
 				} else {
 					// we jump through some hoops, rather than just using svelte.preprocess,
 					// so that the output preserves the original formatting to the extent
-					// possible (e.g. preserving double line breaks). Sucrase is the best
-					// tool for the job because it just removes the types; Prettier then
-					// tidies up the end result
+					// possible (e.g. preserving double line breaks). stripTypeScriptTypes
+					// just blanks out the types; oxfmt then tidies up the end result
 					const js_contents = await replace_async(
 						contents,
 						/<script([^>]+)>([\s\S]+?)<\/script>/g,
@@ -200,27 +196,7 @@ export async function generate_kit_template(dist) {
 							/** @type {string} */ attrs,
 							/** @type {string} */ typescript
 						) => {
-							// Sucrase assumes 'unused' imports (which _are_ used, but only
-							// in the markup) are type imports, and strips them. This step
-							// prevents it from drawing that conclusion
-							const imports = [];
-							const import_pattern = /import (.+?) from/g;
-							let import_match;
-							while ((import_match = import_pattern.exec(typescript))) {
-								const word_pattern = /[a-z_$][a-z0-9_$]*/gi;
-								let word_match;
-								// @ts-ignore
-								while ((word_match = word_pattern.exec(import_match[1]))) {
-									imports.push(word_match[0]);
-								}
-							}
-
-							const suffix = `\n${imports.join(',')}`;
-
-							const transformed = transform(typescript + suffix, {
-								transforms: ['typescript'],
-								disableESTransforms: true
-							}).code.slice(0, -suffix.length);
+							const transformed = stripTypeScriptTypes(typescript, { mode: 'strip' });
 
 							const contents = (await format('file.js', transformed, oxfmtConfig)).code
 								.trim()
