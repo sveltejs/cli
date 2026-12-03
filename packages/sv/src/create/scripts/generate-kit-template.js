@@ -12,7 +12,7 @@ import { mkdirp } from '../utils.ts';
 const pkgRoot = path.resolve(import.meta.dirname, '..');
 
 /** @param {string} content */
-export async function strip_typescript(content) {
+export function strip_typescript(content) {
 	let code = stripTypeScriptTypes(content, { mode: 'strip' });
 
 	// `stripTypeScriptTypes` replace types with whitespace which we remove here
@@ -20,10 +20,7 @@ export async function strip_typescript(content) {
 
 	// Replace "local import" that ends with ".ts" to ".js"
 	code = code.replace(/import (.+?) from ['"](.+?)\.ts['"]/g, 'import $1 from "$2.js"');
-
-	const result = await format('file.js', code, oxfmtConfig);
-
-	return result.code;
+	return code;
 }
 
 /** @param {string} content */
@@ -167,7 +164,7 @@ export async function generate_kit_template(dist) {
 					if (name.endsWith('app.d.ts')) types.checkjs.push({ name, contents });
 					types.typescript.push({ name, contents });
 				} else if (name.endsWith('.ts')) {
-					const js = await strip_typescript(contents);
+					const js = (await format('file.js', strip_typescript(contents), oxfmtConfig)).code;
 
 					types.typescript.push({
 						name,
