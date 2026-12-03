@@ -208,7 +208,7 @@ export const addPrettierMdsvex: TransformFn = transforms.script(({ ast, js }) =>
 });
 
 /**
- * Path of the oxfmt config file we generate. We always emit a `.json` file (with a `$schema`)
+ * Path of the oxfmt config file we generate.
  */
 export function oxfmtConfigPath(): string {
 	return 'oxfmt.config.ts';

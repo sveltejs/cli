@@ -11,7 +11,7 @@ export default defineAddon({
 	run: ({ sv, cwd, language, dependencyVersion, file }) => {
 		const tailwindcssInstalled = Boolean(dependencyVersion('tailwindcss'));
 
-		sv.devDependency('oxfmt', '^0.70.0');
+		sv.devDependency('oxfmt', '^0.78.0');
 
 		sv.file(
 			oxfmtConfigPath(),

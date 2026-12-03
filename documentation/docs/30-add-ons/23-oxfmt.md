@@ -13,4 +13,4 @@ npx sv add oxfmt
 ## What you get
 
 - scripts in your `package.json`
-- `.oxfmtrc.json` file
+- `oxfmt.config.ts` file
