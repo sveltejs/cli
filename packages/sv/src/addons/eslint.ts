@@ -132,7 +132,7 @@ export default defineAddon({
 						files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
 						languageOptions: {
 							parserOptions: {
-								projectService: true,
+								...tsOptions,
 								extraFileExtensions: ['.svelte'],
 								parser: js.variables.createIdentifier('ts.parser'),
 								...svelteConfigProp
