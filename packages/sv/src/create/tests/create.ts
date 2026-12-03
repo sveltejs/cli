@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import * as find from 'empathic/find';
-import { exec, type Result } from 'tinyexec';
+import { exec } from 'tinyexec';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { createProject } from '../../cli/create.ts';
 import { type LanguageType, type TemplateType } from '../index.ts';
@@ -64,7 +64,7 @@ beforeAll(async () => {
  * different projects can run concurrently for a nice speedup locally, but tests
  * within a project must be run sequentially.
  */
-const project_test_map = new Map<string, Array<[string, () => Result]>>();
+const project_test_map = new Map<string, Array<[string, () => Promise<void>]>>();
 
 const templates = fs.readdirSync(TEMPLATES_DIR) as TemplateType[];
 
@@ -127,7 +127,14 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 			const tests = project_test_map.get(project) ?? [];
 			tests.push([
 				script,
-				() => exec('pnpm', [script], { nodeOptions: { cwd }, throwOnError: true })
+				async () => {
+					const result = await exec('pnpm', [script], { nodeOptions: { cwd } });
+					if (result.exitCode !== 0) {
+						throw new Error(
+							`pnpm ${script} failed in ${cwd}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`
+						);
+					}
+				}
 			]);
 			project_test_map.set(project, tests);
 		}

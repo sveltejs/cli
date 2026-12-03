@@ -37,7 +37,12 @@ test.concurrent.for(testCases)('better-auth $variant', async (testCase, { page, 
 	fs.writeFileSync(envPath, envContent, 'utf8');
 
 	// Generate auth schema using better-auth CLI
-	execSync('npm', ['run', 'auth:schema'], { nodeOptions: { cwd }, throwOnError: true });
+	const authSchema = execSync('npm', ['run', 'auth:schema'], { nodeOptions: { cwd } });
+	if (authSchema.exitCode !== 0) {
+		throw new Error(
+			`auth:schema failed in ${cwd}\nstdout:\n${authSchema.stdout}\nstderr:\n${authSchema.stderr}`
+		);
+	}
 
 	// Verify schema has auth tables
 	const schemaPath = path.resolve(cwd, `src/lib/server/db/schema.${language}`);
@@ -46,10 +51,12 @@ test.concurrent.for(testCases)('better-auth $variant', async (testCase, { page, 
 	expect(schemaContent).toContain('./auth.schema');
 
 	// Push schema to DB
-	execSync('npm', ['run', 'db:push', '--', '--force'], {
-		nodeOptions: { cwd },
-		throwOnError: true
-	});
+	const dbPush = execSync('npm', ['run', 'db:push', '--', '--force'], { nodeOptions: { cwd } });
+	if (dbPush.exitCode !== 0) {
+		throw new Error(
+			`db:push failed in ${cwd}\nstdout:\n${dbPush.stdout}\nstderr:\n${dbPush.stderr}`
+		);
+	}
 
 	/** ----- BROWSER SECTION ----- */
 	const { url, close } = await prepareServer({ cwd, page });
