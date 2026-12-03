@@ -159,65 +159,64 @@ export async function generate_kit_template(dist) {
 
 			const contents = fs.readFileSync(path.join(cwd, name), 'utf8');
 
-			if (/\.(ts|svelte)$/.test(name)) {
-				if (name.endsWith('.d.ts')) {
-					if (name.endsWith('app.d.ts')) types.checkjs.push({ name, contents });
-					types.typescript.push({ name, contents });
-				} else if (name.endsWith('.ts')) {
-					const js = (await format('file.js', strip_typescript(contents), oxfmtConfig)).code;
+			// `.d.ts` must be checked before `.ts`
+			if (name.endsWith('.d.ts')) {
+				if (name.endsWith('app.d.ts')) types.checkjs.push({ name, contents });
+				types.typescript.push({ name, contents });
+			} else if (name.endsWith('.ts')) {
+				const js = (await format('file.js', strip_typescript(contents), oxfmtConfig)).code;
 
-					types.typescript.push({
-						name,
-						contents: strip_jsdoc(contents)
-					});
+				types.typescript.push({
+					name,
+					contents: strip_jsdoc(contents)
+				});
 
-					types.checkjs.push({
-						name: name.replace(/\.ts$/, '.js'),
-						contents: js
-					});
+				types.checkjs.push({
+					name: name.replace(/\.ts$/, '.js'),
+					contents: js
+				});
 
-					types.none.push({
-						name: name.replace(/\.ts$/, '.js'),
-						contents: strip_jsdoc(js)
-					});
-				} else {
-					// we jump through some hoops, rather than just using svelte.preprocess,
-					// so that the output preserves the original formatting to the extent
-					// possible (e.g. preserving double line breaks). stripTypeScriptTypes
-					// just blanks out the types; oxfmt then tidies up the end result
-					const js_contents = await replace_async(
-						contents,
-						/<script([^>]+)>([\s\S]+?)<\/script>/g,
-						async (
-							/** @type {any} */ m,
-							/** @type {string} */ attrs,
-							/** @type {string} */ typescript
-						) => {
-							const transformed = stripTypeScriptTypes(typescript, { mode: 'strip' });
+				types.none.push({
+					name: name.replace(/\.ts$/, '.js'),
+					contents: strip_jsdoc(js)
+				});
+			} else if (name.endsWith('.svelte')) {
+				// we jump through some hoops, rather than just using svelte.preprocess,
+				// so that the output preserves the original formatting to the extent
+				// possible (e.g. preserving double line breaks). stripTypeScriptTypes
+				// just blanks out the types; oxfmt then tidies up the end result
+				const js_contents = await replace_async(
+					contents,
+					/<script([^>]+)>([\s\S]+?)<\/script>/g,
+					async (
+						/** @type {any} */ m,
+						/** @type {string} */ attrs,
+						/** @type {string} */ typescript
+					) => {
+						const transformed = stripTypeScriptTypes(typescript, { mode: 'strip' });
 
-							const contents = (await format('file.js', transformed, oxfmtConfig)).code
-								.trim()
-								.replace(/^(.)/gm, '\t$1');
+						const contents = (await format('file.js', transformed, oxfmtConfig)).code
+							.trim()
+							.replace(/^(.)/gm, '\t$1');
 
-							return `<script${attrs.replace(' lang="ts"', '')}>\n${contents}\n</script>`;
-						}
-					);
+						return `<script${attrs.replace(' lang="ts"', '')}>\n${contents}\n</script>`;
+					}
+				);
 
-					types.typescript.push({
-						name,
-						contents: strip_jsdoc(contents)
-					});
+				types.typescript.push({
+					name,
+					contents: strip_jsdoc(contents)
+				});
 
-					types.checkjs.push({
-						name,
-						contents: js_contents
-					});
+				types.checkjs.push({
+					name,
+					contents: js_contents
+				});
 
-					types.none.push({
-						name,
-						contents: strip_jsdoc(js_contents)
-					});
-				}
+				types.none.push({
+					name,
+					contents: strip_jsdoc(js_contents)
+				});
 			} else {
 				const dest = path.join(assets, name.replace(/^\./, 'DOT-'));
 				mkdirp(path.dirname(dest));
