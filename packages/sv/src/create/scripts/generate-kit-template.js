@@ -165,26 +165,16 @@ export async function generate_kit_template(dist) {
 				types.typescript.push({ name, contents });
 			} else if (name.endsWith('.ts')) {
 				const js = (await format('file.js', strip_typescript(contents), oxfmtConfig)).code;
+				const js_name = name.replace(/\.ts$/, '.js');
 
-				types.typescript.push({
-					name,
-					contents: strip_jsdoc(contents)
-				});
-
-				types.checkjs.push({
-					name: name.replace(/\.ts$/, '.js'),
-					contents: js
-				});
-
-				types.none.push({
-					name: name.replace(/\.ts$/, '.js'),
-					contents: strip_jsdoc(js)
-				});
+				types.typescript.push({ name, contents: strip_jsdoc(contents) });
+				types.checkjs.push({ name: js_name, contents: js });
+				types.none.push({ name: js_name, contents: strip_jsdoc(js) });
 			} else if (name.endsWith('.svelte')) {
 				// we jump through some hoops, rather than just using svelte.preprocess,
 				// so that the output preserves the original formatting to the extent
-				// possible (e.g. preserving double line breaks). stripTypeScriptTypes
-				// just blanks out the types; oxfmt then tidies up the end result
+				// possible (e.g. preserving double line breaks); oxfmt then tidies up
+				// the end result
 				const js_contents = await replace_async(
 					contents,
 					/<script([^>]+)>([\s\S]+?)<\/script>/g,
@@ -193,7 +183,7 @@ export async function generate_kit_template(dist) {
 						/** @type {string} */ attrs,
 						/** @type {string} */ typescript
 					) => {
-						const transformed = stripTypeScriptTypes(typescript, { mode: 'strip' });
+						const transformed = strip_typescript(typescript);
 
 						const contents = (await format('file.js', transformed, oxfmtConfig)).code
 							.trim()
@@ -203,21 +193,11 @@ export async function generate_kit_template(dist) {
 					}
 				);
 
-				types.typescript.push({
-					name,
-					contents: strip_jsdoc(contents)
-				});
-
-				types.checkjs.push({
-					name,
-					contents: js_contents
-				});
-
-				types.none.push({
-					name,
-					contents: strip_jsdoc(js_contents)
-				});
+				types.typescript.push({ name, contents: strip_jsdoc(contents) });
+				types.checkjs.push({ name, contents: js_contents });
+				types.none.push({ name, contents: strip_jsdoc(js_contents) });
 			} else {
+				// catch-all: everything else is saved as-is
 				const dest = path.join(assets, name.replace(/^\./, 'DOT-'));
 				mkdirp(path.dirname(dest));
 				fs.copyFileSync(path.join(cwd, name), dest);
