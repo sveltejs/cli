@@ -157,9 +157,9 @@ export async function generate_kit_template(dist) {
 				continue;
 			}
 
-			if (/\.(ts|svelte)$/.test(name)) {
-				const contents = fs.readFileSync(path.join(cwd, name), 'utf8');
+			const contents = fs.readFileSync(path.join(cwd, name), 'utf8');
 
+			if (/\.(ts|svelte)$/.test(name)) {
 				if (name.endsWith('.d.ts')) {
 					if (name.endsWith('app.d.ts')) types.checkjs.push({ name, contents });
 					types.typescript.push({ name, contents });
