@@ -4,7 +4,7 @@ import path from 'node:path';
 import { compile } from 'svelte/compiler';
 import { afterEach, describe, expect, test } from 'vitest';
 import { migrateConstTags } from './tasks/const/migrate.ts';
-import { readRunesOption } from './tasks/const/runes-option.ts';
+import { loadRunesOption } from './tasks/const/runes-option.ts';
 
 const RUNES = '<script>\n\tlet { a, b, items } = $props();\n</script>\n\n';
 const LEGACY = '<script>\n\texport let a;\n</script>\n\n';
@@ -108,7 +108,7 @@ describe('migrateConstTags', () => {
 	});
 });
 
-describe('readRunesOption', () => {
+describe('loadRunesOption', () => {
 	const directories: string[] = [];
 
 	afterEach(() => {
@@ -117,74 +117,75 @@ describe('readRunesOption', () => {
 		}
 	});
 
-	function project(file: string, compilerOptions: string, preamble = '') {
+	/** A project whose dependencies aren't installed, so the config can only be a `svelte.config.js`. */
+	function project(config?: string) {
 		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-migrate-const-'));
 		directories.push(cwd);
 
-		const config = `{ compilerOptions: { ${compilerOptions} } }`;
-		fs.writeFileSync(
-			path.join(cwd, file),
-			file.startsWith('vite')
-				? `import { sveltekit } from '@sveltejs/kit/vite';\n${preamble}\nexport default { plugins: [sveltekit(${config})] };\n`
-				: `${preamble}\nexport default ${config};\n`
-		);
+		fs.writeFileSync(path.join(cwd, 'package.json'), '{ "type": "module" }');
+		if (config) fs.writeFileSync(path.join(cwd, 'svelte.config.js'), config);
 
-		return readRunesOption(cwd);
+		return loadRunesOption(cwd);
 	}
 
 	const component = '/project/src/App.svelte';
+	const legacy = '/project/src/legacy/Old.svelte';
 	const dependency = '/project/node_modules/library/Component.svelte';
 
-	test('reads a boolean', () => {
-		expect(project('svelte.config.js', 'runes: true')(component)).toBe(true);
-		expect(project('svelte.config.js', 'runes: false')(component)).toBe(false);
-		expect(project('vite.config.ts', 'runes: true')(component)).toBe(true);
+	test('loads a boolean', async () => {
+		const forced = await project('export default { compilerOptions: { runes: true } };');
+		const disabled = await project('export default { compilerOptions: { runes: false } };');
+
+		expect(forced(component)).toBe(true);
+		expect(disabled(component)).toBe(false);
 	});
 
-	test('evaluates a function of the filename', () => {
-		const runes = project(
-			'vite.config.js',
-			// what `sv create` adds
-			"runes: ({ filename }) =>\n\tfilename.split(/[/\\\\]/).includes('node_modules') ? undefined : true"
-		);
+	test('loads a function of the filename', async () => {
+		// what `sv create` adds
+		const runes = await project(`export default {
+	compilerOptions: {
+		runes: ({ filename }) =>
+			filename.split(/[/\\\\]/).includes('node_modules') ? undefined : true
+	}
+};`);
 
 		expect(runes(component)).toBe(true);
 		expect(runes(dependency)).toBe(undefined);
 	});
 
-	test('evaluates a method', () => {
-		const runes = project(
-			'svelte.config.js',
-			"runes({ filename }) {\n\treturn !filename.includes('node_modules');\n}"
-		);
+	test('loads a function that uses the rest of the config', async () => {
+		const runes = await project(`import path from 'node:path';
+
+const legacy = path.posix.join('src', 'legacy');
+
+export default {
+	compilerOptions: {
+		runes: ({ filename }) => !filename.includes(legacy)
+	}
+};`);
 
 		expect(runes(component)).toBe(true);
-		expect(runes(dependency)).toBe(false);
+		expect(runes(legacy)).toBe(false);
 	});
 
-	test('is unset without a config', () => {
-		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-migrate-const-'));
-		directories.push(cwd);
+	test('is unset without a config', async () => {
+		const runes = await project();
 
-		expect(readRunesOption(cwd)(component)).toBe(undefined);
+		expect(runes(component)).toBe(undefined);
 	});
 
-	test('is unset when the config does not set it', () => {
-		expect(project('svelte.config.js', 'dev: true')(component)).toBe(undefined);
+	test('is unset when the config does not set it', async () => {
+		const runes = await project('export default { compilerOptions: { dev: true } };');
+
+		expect(runes(component)).toBe(undefined);
 	});
 
-	test('is unset when it cannot be evaluated on its own', () => {
-		expect(project('svelte.config.js', 'runes', 'const runes = true;')(component)).toBe(undefined);
-		expect(
-			project(
-				'svelte.config.js',
-				'runes: ({ filename }) => filename.startsWith(root)',
-				'const root = process.cwd();'
-			)(component)
-		).toBe(undefined);
-		expect(
-			project('vite.config.ts', 'runes: ({ filename }: { filename: string }) => true')(component)
-		).toBe(undefined);
+	test('is unset when the config cannot be loaded', async () => {
+		const runes = await project(
+			"import 'a-dependency-that-is-not-installed';\n\nexport default { compilerOptions: { runes: true } };"
+		);
+
+		expect(runes(component)).toBe(undefined);
 	});
 });
 

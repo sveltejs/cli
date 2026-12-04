@@ -1,5 +1,4 @@
-import vm from 'node:vm';
-import { js, loadFile, svelteConfig } from '@sveltejs/sv-utils';
+import { loadConfig } from '@sveltejs/load-config';
 
 /**
  * The `runes` compiler option for a component: `true` and `false` force runes mode and legacy mode
@@ -8,63 +7,20 @@ import { js, loadFile, svelteConfig } from '@sveltejs/sv-utils';
 export type RunesOption = (filename: string) => boolean | undefined;
 
 /**
- * Reads `compilerOptions.runes` from the project's config.
+ * Loads `compilerOptions.runes` from the project's config.
  *
  * The option is often a function of the filename (`sv create` adds one that forces runes mode
- * everywhere but in `node_modules`), so it is evaluated, on its own and in an empty context.
- * When that fails, for example because the option uses something else from the config file, it
- * counts as unset. Components that aren't using runes are then left alone.
+ * everywhere but in `node_modules`), so the config has to be loaded rather than read. That needs
+ * the project's dependencies to be installed. When the config can't be loaded the option counts as
+ * unset, which means that components that aren't using runes are left alone.
  */
-export function readRunesOption(cwd: string): RunesOption {
-	const source = findRunesOption(cwd);
-	if (source === undefined) return () => undefined;
-
-	let option: unknown;
-	try {
-		option = vm.runInNewContext(`(${source})`, {}, { timeout: 1000 });
-	} catch {
-		return () => undefined;
-	}
+export async function loadRunesOption(cwd: string): Promise<RunesOption> {
+	// Vite only looks for a config in the root, so don't use one from a parent directory
+	const result = await loadConfig(cwd, { traverse: false });
+	const runes = result && 'config' in result ? result.config.compilerOptions?.runes : undefined;
 
 	return (filename) => {
-		let result = option;
-
-		if (typeof option === 'function') {
-			try {
-				result = option({ filename });
-			} catch {
-				return undefined;
-			}
-		}
-
-		return typeof result === 'boolean' ? result : undefined;
+		const value: unknown = typeof runes === 'function' ? runes({ filename }) : runes;
+		return typeof value === 'boolean' ? value : undefined;
 	};
-}
-
-/** The source of the `compilerOptions.runes` option, if the project sets it. */
-function findRunesOption(cwd: string): string | undefined {
-	let config;
-	try {
-		config = svelteConfig.read(cwd);
-	} catch {
-		// not a config we can read
-	}
-	if (!config) return;
-
-	const compilerOptions = js.object.findProperty(config.config, { name: 'compilerOptions' });
-	if (compilerOptions?.value.type !== 'ObjectExpression') return;
-
-	const runes = js.object.findProperty(compilerOptions.value, { name: 'runes' });
-	if (!runes) return;
-
-	// positions are optional in the types, but parsed nodes always have them.
-	// They start at the program rather than at zero
-	const offset = config.ast.start!;
-	const source = loadFile(cwd, config.location.path).slice(
-		runes.value.start! - offset,
-		runes.value.end! - offset
-	);
-
-	// `runes({ filename }) {...}` is a function without the keyword
-	return runes.method ? `function ${source}` : source;
 }

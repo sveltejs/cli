@@ -54,7 +54,7 @@ Migrates `$app/stores` usage to `$app/state` in `.svelte` files. See the [migrat
 
 Migrates legacy [`{@const ...}`](../svelte/@const) tags to [declaration tags](../svelte/declaration-tags) in `.svelte` files, turning `{@const x = y}` into `{const x = $derived(y)}`.
 
-Declaration tags are only available in runes mode, so the migration leaves components in legacy mode untouched. A component is migrated if it uses runes, opts in with `<svelte:options runes />`, or is put in runes mode by the `compilerOptions.runes` option in your config. If that option is a function that relies on other parts of the config file, `sv` cannot evaluate it and only migrates components that use runes or opt in.
+Declaration tags are only available in runes mode, so the migration leaves components in legacy mode untouched. A component is migrated if it uses runes, opts in with `<svelte:options runes />`, or is put in runes mode by the `compilerOptions.runes` option in your config. Reading that option means loading your config, so install your project's dependencies before running the migration. If the config cannot be loaded, only components that use runes or opt in are migrated.
 
 Declaration tags require Svelte 5.56, so the migration updates `svelte` in your `package.json` if it allows an older version.
 

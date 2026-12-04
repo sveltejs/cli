@@ -2,7 +2,7 @@ import path from 'node:path';
 import { isVersionUnsupportedBelow, loadPackageJson } from '@sveltejs/sv-utils';
 import { defineMigrationTask } from '../../../index.ts';
 import { migrateConstTags } from './const/migrate.ts';
-import { readRunesOption } from './const/runes-option.ts';
+import { loadRunesOption } from './const/runes-option.ts';
 
 /** Declaration tags were added in 5.56. */
 const SVELTE_MIN_VERSION = '^5.56.0';
@@ -10,8 +10,8 @@ const SVELTE_MIN_VERSION = '^5.56.0';
 export default defineMigrationTask({
 	id: 'const',
 	description: 'Migrate from "{@const x = y}" to "{const x = $derived(y)}"',
-	run: ({ sv, cwd, dependencyVersion }) => {
-		const runes = readRunesOption(cwd);
+	run: async ({ sv, cwd, dependencyVersion }) => {
+		const runes = await loadRunesOption(cwd);
 		let migrated = false;
 
 		sv.files(

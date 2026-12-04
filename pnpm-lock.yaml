@@ -263,6 +263,9 @@ importers:
       '@clack/prompts':
         specifier: 1.9.0
         version: 1.9.0
+      '@sveltejs/load-config':
+        specifier: ^0.2.3
+        version: 0.2.3
       '@types/ps-tree':
         specifier: ^1.1.6
         version: 1.1.6
@@ -1013,6 +1016,10 @@ packages:
       eslint-plugin-svelte: '>= 3'
       typescript: '>= 5 < 7'
       typescript-eslint: '>= 8'
+
+  '@sveltejs/load-config@0.2.3':
+    resolution: {integrity: sha512-VT3qmUb8pRV2QrZjd8iAmtg8lf4W0TIjZbvXtz5MKei/q96teWZgGJyyidJzOjzZzvdq616eSRVeMYIQChUTAQ==}
+    engines: {node: '>= 18.0.0'}
 
   '@tybys/wasm-util@0.10.3':
     resolution: {integrity: sha512-F3fo1MYrRJYL3zER0OUOmkutjr1Vp23m7OsSgp7nq4SP6OqX6C/56XFIPAl5bt3zaBRjmW7SGz3u/6LwFpYcOg==}
@@ -2920,6 +2927,8 @@ snapshots:
       globals: 17.14.0
       typescript: 6.0.3
       typescript-eslint: 8.72.2(eslint@10.15.0)(typescript@6.0.3)
+
+  '@sveltejs/load-config@0.2.3': {}
 
   '@tybys/wasm-util@0.10.3':
     dependencies:
