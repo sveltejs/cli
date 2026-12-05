@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { platform } from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
@@ -9,7 +8,7 @@ import { unpackTar } from 'modern-tar/fs';
 import * as v from 'valibot';
 import pkg from '../../package.json' with { type: 'json' };
 import * as common from './common.ts';
-import { PackageJSONSchema, type PackageJSON } from './common.ts';
+import { PackageJSON } from './common.ts';
 import type { AddonDefinition, AddonReference } from './config.ts';
 
 const packageJsonPath = packageJson.up({ cwd: import.meta.dirname });
@@ -24,7 +23,7 @@ const SV_UTILS_VERSION: string = pkg.dependencies[SV_UTILS];
 type PackageBlocklist = { npm_names: string[] };
 
 function parsePackageJSON(value: unknown, specifier: string): PackageJSON {
-	const result = v.safeParse(PackageJSONSchema, value);
+	const result = v.safeParse(PackageJSON, value);
 	if (!result.success) {
 		throw new Error(
 			`Invalid add-on package specified: '${specifier}' has invalid package metadata`
@@ -133,12 +132,7 @@ export async function downloadPackage(options: DownloadOptions): Promise<AddonDe
 		try {
 			fs.symlinkSync(options.path, dest, 'dir');
 		} catch (error) {
-			// Windows requires admin privileges for symlinks
-			if (
-				platform() === 'win32' &&
-				common.isNodeError(error) &&
-				(error.code === 'EPERM' || error.code === 'EACCES')
-			) {
+			if (common.isSymlinkPermissionError(error)) {
 				// fall back to copying the directory
 				copyDirectorySync(options.path, dest);
 			} else {
