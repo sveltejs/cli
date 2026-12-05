@@ -227,7 +227,10 @@ export async function prepareServer({
 	// build project
 	if (buildCommand) {
 		const [cmd, ...args] = buildCommand.split(' ');
-		execSync(cmd, args, { nodeOptions: { cwd }, throwOnError: true });
+		const build = execSync(cmd, args, { nodeOptions: { cwd } });
+		if (build.exitCode !== 0) {
+			throw new Error(`build failed in ${cwd}\nstdout:\n${build.stdout}\nstderr:\n${build.stderr}`);
+		}
 	}
 
 	// start preview server

@@ -56,19 +56,22 @@ test.concurrent.for(testCases)('prettier $kind.type $variant', (testCase, { expe
 		const unformattedFile = 'const foo = "bar"';
 		fs.writeFileSync(path.resolve(cwd, 'src/lib/foo.js'), unformattedFile, 'utf8');
 
+		const beforeFormat = execSync('pnpm', ['lint'], { nodeOptions: { cwd } });
 		expect(
-			execSync('pnpm', ['lint'], { nodeOptions: { cwd } }).exitCode,
-			'lint should fail on unformatted file'
+			beforeFormat.exitCode,
+			`lint should fail on unformatted file.\nstdout:\n${beforeFormat.stdout}\nstderr:\n${beforeFormat.stderr}`
 		).not.toBe(0);
 
+		const format = execSync('pnpm', ['format'], { nodeOptions: { cwd } });
 		expect(
-			execSync('pnpm', ['format'], { nodeOptions: { cwd } }).exitCode,
-			'format should succeed'
+			format.exitCode,
+			`format should succeed.\nstdout:\n${format.stdout}\nstderr:\n${format.stderr}`
 		).toBe(0);
 
+		const afterFormat = execSync('pnpm', ['lint'], { nodeOptions: { cwd } });
 		expect(
-			execSync('pnpm', ['lint'], { nodeOptions: { cwd } }).exitCode,
-			'lint should pass after format'
+			afterFormat.exitCode,
+			`lint should pass after format.\nstdout:\n${afterFormat.stdout}\nstderr:\n${afterFormat.stderr}`
 		).toBe(0);
 	} else if (testCase.kind.type === 'supported-eslint') {
 		expect(fs.existsSync(path.resolve(cwd, 'eslint.config.js'))).toBe(true);
