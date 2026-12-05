@@ -227,7 +227,6 @@ export async function prepareServer({
 	// build project
 	if (buildCommand) {
 		const [cmd, ...args] = buildCommand.split(' ');
-
 		// On Windows, processes that load libsql's native addon intermittently die with
 		// STATUS_ACCESS_VIOLATION (0xC0000005) at process teardown — after all the work
 		// (including the build itself) has already completed. Retry the build once when
