@@ -227,7 +227,18 @@ export async function prepareServer({
 	// build project
 	if (buildCommand) {
 		const [cmd, ...args] = buildCommand.split(' ');
-		execSync(cmd, args, { nodeOptions: { cwd }, throwOnError: true });
+		// On Windows, processes that load libsql's native addon intermittently die with
+		// STATUS_ACCESS_VIOLATION (0xC0000005) at process teardown — after all the work
+		// (including the build itself) has already completed. Retry the build once when
+		// we see that exit code. https://github.com/tursodatabase/libsql-js/issues/231
+		let build = execSync(cmd, args, { nodeOptions: { cwd } });
+		if (build.exitCode === 3221225477) {
+			console.warn(`build in ${cwd} crashed with 0xC0000005 at teardown, retrying`);
+			build = execSync(cmd, args, { nodeOptions: { cwd } });
+		}
+		if (build.exitCode !== 0) {
+			throw new Error(`build failed in ${cwd}\nstdout:\n${build.stdout}\nstderr:\n${build.stderr}`);
+		}
 	}
 
 	// start preview server

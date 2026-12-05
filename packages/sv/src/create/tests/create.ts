@@ -1,10 +1,42 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
 import * as find from 'empathic/find';
-import { exec, type Result } from 'tinyexec';
+import { exec } from 'tinyexec';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { createProject } from '../../cli/create.ts';
 import { type LanguageType, type TemplateType } from '../index.ts';
+
+/**
+ * The CLI prints through clack, which writes directly to `process.stdout`.
+ * Vitest's `--silent` only intercepts `console.*`, so in-process invocations
+ * would otherwise leak CLI output (prompt trees, spinners, ANSI cursor codes)
+ * into the test logs. Silence it while the invocation runs and only surface
+ * the captured output if it fails.
+ */
+async function silenceOutput<T>(fn: () => Promise<T>): Promise<T> {
+	const originalStdout = process.stdout.write;
+	const originalStderr = process.stderr.write;
+	const captured: string[] = [];
+	const stub = (chunk: Uint8Array | string): boolean => {
+		captured.push(chunk.toString());
+		return true;
+	};
+	process.stdout.write = stub;
+	process.stderr.write = stub;
+	try {
+		return await fn();
+	} catch (error) {
+		const output = captured.join('');
+		if (output.length > 0) {
+			(error as Error).message += `\n\n--- captured CLI output ---\n${output}`;
+		}
+		throw error;
+	} finally {
+		process.stdout.write = originalStdout;
+		process.stderr.write = originalStderr;
+	}
+}
 
 const ROOT = path.dirname(find.up('pnpm-workspace.yaml', { cwd: import.meta.dirname })!);
 const TEMPLATES_DIR = path.resolve(ROOT, 'packages', 'sv', 'src', 'create', 'templates');
@@ -28,10 +60,11 @@ beforeAll(async () => {
 }, 60000);
 
 /**
- * Tests in different templates can be run concurrently for a nice speedup locally, but tests within a template must be run sequentially.
- * It'd be better to group tests by template, but vitest doesn't support that yet.
+ * Each project (template + language) gets its own directory, tests for
+ * different projects can run concurrently for a nice speedup locally, but tests
+ * within a project must be run sequentially.
  */
-const script_test_map = new Map<string, Array<[string, () => Result]>>();
+const project_test_map = new Map<string, Array<[string, () => Promise<void>]>>();
 
 const templates = fs.readdirSync(TEMPLATES_DIR) as TemplateType[];
 
@@ -39,7 +72,8 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 	if (template[0] === '.') continue;
 
 	for (const types of ['checkjs', 'typescript', 'none'] as LanguageType[]) {
-		const cwd = path.join(TEST_DIR, `${template}-${types}`);
+		const project = `${template}-${types}`;
+		const cwd = path.join(TEST_DIR, project);
 		fs.rmSync(cwd, { recursive: true, force: true });
 
 		if (template === 'demo' && types === 'typescript') {
@@ -47,17 +81,19 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 			fs.mkdirSync(path.dirname(ignoredArtifact), { recursive: true });
 			fs.writeFileSync(ignoredArtifact, '{"ignored":true}');
 
-			await createProject(cwd, {
-				types,
-				addOns: true,
-				add: ['prettier', 'eslint'],
-				install: true,
-				packageManager: 'pnpm',
-				template,
-				fromPlayground: undefined,
-				dirCheck: false,
-				downloadCheck: false
-			});
+			await silenceOutput(() =>
+				createProject(cwd, {
+					types,
+					addOns: true,
+					add: ['prettier', 'eslint'],
+					install: true,
+					packageManager: 'pnpm',
+					template,
+					fromPlayground: undefined,
+					dirCheck: false,
+					downloadCheck: false
+				})
+			);
 
 			describe('prettier ignore', () => {
 				test(`${template}-${types}`, () => {
@@ -65,16 +101,18 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 				});
 			});
 		} else {
-			await createProject(cwd, {
-				types,
-				addOns: true,
-				add: ['eslint'],
-				install: false,
-				template,
-				fromPlayground: undefined,
-				dirCheck: false,
-				downloadCheck: false
-			});
+			await silenceOutput(() =>
+				createProject(cwd, {
+					types,
+					addOns: true,
+					add: ['eslint'],
+					install: false,
+					template,
+					fromPlayground: undefined,
+					dirCheck: false,
+					downloadCheck: false
+				})
+			);
 		}
 
 		const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'));
@@ -86,12 +124,19 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 		);
 
 		for (const script of scripts_to_test) {
-			const tests = script_test_map.get(script) ?? [];
+			const tests = project_test_map.get(project) ?? [];
 			tests.push([
-				`${template}-${types}`,
-				() => exec('pnpm', [script], { nodeOptions: { cwd }, throwOnError: true })
+				script,
+				async () => {
+					const result = await exec('pnpm', [script], { nodeOptions: { cwd } });
+					if (result.exitCode !== 0) {
+						throw new Error(
+							`pnpm ${script} failed in ${cwd}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`
+						);
+					}
+				}
 			]);
-			script_test_map.set(script, tests);
+			project_test_map.set(project, tests);
 		}
 
 		if (template === 'demo') {
@@ -117,9 +162,11 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 }
 
 describe.concurrent('create scripts', { timeout: 61_000 }, () => {
-	for (const [script, tests] of script_test_map) {
-		for (const [name, task] of tests) {
-			test(`${script} - ${name}`, task);
-		}
+	for (const [project, tests] of project_test_map) {
+		describe(project, () => {
+			for (const [script, task] of tests) {
+				test(script, { concurrent: false }, task);
+			}
+		});
 	}
 });

@@ -1,4 +1,4 @@
-import { env, platform } from 'node:process';
+import { platform } from 'node:process';
 import { defineProject } from 'vitest/config';
 
 const ONE_MINUTE = 1000 * 60;
@@ -11,7 +11,7 @@ export default defineProject({
 		globalSetup: ['tests/_setup/global.ts'],
 		testTimeout: ONE_MINUTE * (isWindows ? 5 : 3),
 		hookTimeout: ONE_MINUTE * 6,
-		retry: env.CI ? 3 : 0,
+		retry: 0,
 		maxConcurrency: 4,
 		expect: {
 			requireAssertions: true
