@@ -16,7 +16,7 @@ import {
 import { formatFiles } from '../core/formatFiles.ts';
 import {
 	AGENT_NAMES,
-	addAllowBuildsIfPnpm,
+	addAllowBuilds,
 	addEngineStrict,
 	detectPackageManager,
 	exitOnInstallConflict,
@@ -376,13 +376,11 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	}
 
 	let argsFormattedAddons: string[] = [];
-	let addOnFilesToFormat: string[] = [];
 	let addOnSuccessfulAddons: LoadedAddon[] = [];
 	let addonSetupResults: Record<string, SetupResult> = {};
 	if (loadedAddons.length > 0) {
 		const {
 			argsFormattedAddons: argsFormatted,
-			filesToFormat,
 			successfulAddons,
 			setupResults
 		} = await runAddonsApply({
@@ -401,7 +399,6 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 			fromCommand: 'create'
 		});
 		argsFormattedAddons = argsFormatted;
-		addOnFilesToFormat = filesToFormat;
 		addOnSuccessfulAddons = successfulAddons;
 		addonSetupResults = setupResults;
 	}
@@ -427,23 +424,12 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	const addOnNextSteps = getNextSteps(addOnSuccessfulAddons, workspace, answers, addonSetupResults);
 
 	addEngineStrict({ cwd: projectPath, packageManager });
-	addAllowBuildsIfPnpm({ cwd: projectPath, packageManager, packages: ['esbuild'] });
+	addAllowBuilds({ cwd: projectPath, packageManager, packages: ['esbuild'] });
 
 	let depsInstalled = false;
 	if (packageManager && options.install) {
 		depsInstalled = await installDependencies(packageManager, projectPath);
-		if (depsInstalled) {
-			const filesToFormat = addOnSuccessfulAddons.some((addon) => addon.addon.id === 'prettier')
-				? ['.']
-				: addOnFilesToFormat;
-
-			await formatFiles({
-				packageManager,
-				cwd: projectPath,
-				filesToFormat,
-				strategy: 'files-only'
-			});
-		}
+		if (depsInstalled) await formatFiles({ cwd: projectPath });
 	}
 
 	return { directory: projectPath, addOnNextSteps, packageManager, depsInstalled };

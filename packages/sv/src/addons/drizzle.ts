@@ -12,7 +12,7 @@ import {
 	svelteConfig,
 	defineEnv,
 	isKit3,
-	pnpm
+	pm
 } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions, OptionValues } from '../core/options.ts';
@@ -136,7 +136,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 		addToTypeConfigType({ sv, cwd, language, entry: 'node' });
 
 		// MySQL
-		if (options.mysql === 'mysql2') sv.devDependency('mysql2', '^3.24.6');
+		if (options.mysql === 'mysql2') sv.devDependency('mysql2', '^3.26.0');
 		if (options.mysql === 'planetscale') sv.devDependency('@planetscale/database', '^2.0.0');
 
 		// PostgreSQL
@@ -153,9 +153,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 		if (options.sqlite === 'libsql' || options.sqlite === 'turso')
 			sv.devDependency('@libsql/client', '^0.18.0');
 
-		if (packageManager === 'pnpm') {
-			sv.file(file.findUp('pnpm-workspace.yaml'), pnpm.allowBuilds({ cwd, packages: ['esbuild'] }));
-		}
+		pm.allowBuilds({ sv, file, cwd, packageManager, packages: ['esbuild'] });
 
 		sv.file('.env', generateEnv(options, false));
 		sv.file('.env.example', generateEnv(options, true));
@@ -605,7 +603,11 @@ const generateEnv: GenerateEnv = (opts, isExample) =>
 		if (opts.docker) {
 			const protocol = opts.database === 'mysql' ? 'mysql' : 'postgres';
 			const port = PORTS[opts.database];
-			value = `"${protocol}://root:mysecretpassword@localhost:${port}/local"`;
+			// mysql2 >= 3.26 refuses to fetch the server's RSA public key over a non-TLS connection,
+			// which the `caching_sha2_password` auth of the `mysql` docker image requires.
+			// It's safe to allow it here since we're connecting to a local container.
+			const params = opts.database === 'mysql' ? '?allowPublicKeyRetrieval=true' : '';
+			value = `"${protocol}://root:mysecretpassword@localhost:${port}/local${params}"`;
 		} else if (['better-sqlite3', 'libsql', 'node-sqlite'].includes(opts.sqlite)) {
 			value = opts.sqlite === 'libsql' ? 'file:local.db' : 'local.db';
 		} else if (opts.sqlite === 'turso') {

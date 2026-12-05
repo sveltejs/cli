@@ -93,7 +93,12 @@ test.concurrent.for(testCases)(
 			const pageServerPath = path.resolve(routes, `+page.server.${ts ? 'ts' : 'js'}`);
 			fs.writeFileSync(pageServerPath, pageServer(ts ? 'ts' : 'js'), 'utf8');
 
-			execSync('npm', ['run', 'db:push'], { nodeOptions: { cwd }, throwOnError: true });
+			const dbPush = execSync('npm', ['run', 'db:push'], { nodeOptions: { cwd } });
+			if (dbPush.exitCode !== 0) {
+				throw new Error(
+					`db:push failed in ${cwd}\nstdout:\n${dbPush.stdout}\nstderr:\n${dbPush.stderr}`
+				);
+			}
 
 			const { close } = await prepareServer({ cwd, page });
 			// kill server process when we're done

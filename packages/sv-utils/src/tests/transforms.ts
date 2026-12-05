@@ -89,6 +89,7 @@ describe('transforms', () => {
 					const textNode = node.fragment.nodes[0];
 					if (textNode.type === 'Text') {
 						textNode.data = 'world';
+						textNode.raw = 'world';
 					}
 				}
 			})(input);
@@ -104,6 +105,7 @@ describe('transforms', () => {
 					const textNode = node.fragment.nodes[0];
 					if (textNode.type === 'Text') {
 						textNode.data = 'world';
+						textNode.raw = 'world';
 					}
 				}
 			})(input);
@@ -111,6 +113,17 @@ describe('transforms', () => {
 			expect(result).toMatch(/<style\s+lang="scss"/);
 			expect(result).toContain(style);
 			expect(result).toContain('<p>world</p>');
+		});
+
+		it('keeps positions in line with the source after styles with a lang attribute', () => {
+			const input =
+				'<style lang="scss">\n\t.foo { color: red; } // SCSS comment\n</style >\n\n<p>hello</p>';
+
+			transforms.svelte(({ ast, content }) => {
+				const node = ast.fragment.nodes.find((node) => node.type === 'RegularElement');
+
+				expect(content.slice(node?.start, node?.end)).toBe('<p>hello</p>');
+			})(input);
 		});
 
 		it('abort: returns false if transform is cancelled', () => {
@@ -144,6 +157,7 @@ describe('transforms', () => {
 					const textNode = node.fragment.nodes[0];
 					if (textNode.type === 'Text') {
 						textNode.data = 'world';
+						textNode.raw = 'world';
 					}
 				}
 			})(input);

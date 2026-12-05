@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { isDeepStrictEqual } from 'node:util';
 import * as p from '@clack/prompts';
-import { color, resolveCommandArray } from '@sveltejs/sv-utils';
+import { coerceVersion, color, resolveCommandArray } from '@sveltejs/sv-utils';
 import { Command } from 'commander';
 import * as pkg from 'empathic/package';
 import * as v from 'valibot';
@@ -28,12 +28,12 @@ import {
 } from '../core/config.ts';
 import { applyAddons, orderAddons, setupAddons, withOptionDefaults } from '../core/engine.ts';
 import { downloadPackage, getPackageJSON } from '../core/fetch-packages.ts';
-import { formatFiles, isPrettierInstalled } from '../core/formatFiles.ts';
+import { formatFiles } from '../core/formatFiles.ts';
 import { npmPackageUrl, parseNpmSpecifier, registryPackageUrl } from '../core/npm-registry.ts';
 import type { Question } from '../core/options.ts';
 import {
 	AGENT_NAMES,
-	addAllowBuildsIfPnpm,
+	addAllowBuilds,
 	exitOnInstallConflict,
 	installDependencies,
 	installOption,
@@ -825,7 +825,6 @@ export async function runAddonsApply({
 }): Promise<{
 	nextSteps: string[];
 	argsFormattedAddons: string[];
-	filesToFormat: string[];
 	successfulAddons: LoadedAddon[];
 	setupResults: Record<string, SetupResult>;
 }> {
@@ -841,12 +840,11 @@ export async function runAddonsApply({
 		return {
 			nextSteps: [],
 			argsFormattedAddons: [],
-			filesToFormat: [],
 			successfulAddons: [],
 			setupResults: {}
 		};
 
-	const { filesToFormat, status, installNeeded } = await applyAddons({
+	const { status, installNeeded } = await applyAddons({
 		loadedAddons,
 		workspace,
 		setupResults,
@@ -886,7 +884,11 @@ export async function runAddonsApply({
 		packageManager = await packageManagerPrompt(options.cwd);
 	}
 
-	addAllowBuildsIfPnpm({ cwd: workspace.cwd, packageManager, packages: ['esbuild'] });
+	const vite = workspace.dependencyVersion('vite');
+	const viteMajor = vite ? coerceVersion(vite).major : undefined;
+	if (viteMajor && viteMajor < 8) {
+		addAllowBuilds({ cwd: workspace.cwd, packageManager, packages: ['esbuild'] });
+	}
 
 	const argsFormattedAddons: string[] = [];
 	for (const loaded of successfulAddons) {
@@ -948,15 +950,7 @@ export async function runAddonsApply({
 		if (options.install) depsInstalled = await installDependencies(packageManager, options.cwd);
 	}
 
-	// the formatter has to be on disk: either we just installed it, or it was already there
-	if (depsInstalled || isPrettierInstalled(options.cwd)) {
-		await formatFiles({
-			packageManager: packageManager ?? workspace.packageManager,
-			cwd: options.cwd,
-			filesToFormat,
-			strategy: 'files-only'
-		});
-	}
+	await formatFiles({ cwd: options.cwd });
 
 	const nextSteps = getNextSteps(successfulAddons, workspace, answers, setupResults);
 	if (packageManager && !depsInstalled && installNeeded) {
@@ -965,7 +959,7 @@ export async function runAddonsApply({
 		);
 	}
 
-	return { nextSteps, argsFormattedAddons, filesToFormat, successfulAddons, setupResults };
+	return { nextSteps, argsFormattedAddons, successfulAddons, setupResults };
 }
 
 export function getNextSteps(

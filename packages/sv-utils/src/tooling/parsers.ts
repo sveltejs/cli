@@ -79,8 +79,9 @@ export function parseYaml(source: string): { data: YamlDocument } & ParseBase {
 }
 
 export function parseSvelte(source: string): { ast: utils.SvelteAst.Root } & ParseBase {
-	// Handle `<style lang="...">` blocks by replacing them with a safe placeholder,
+	// Handle `<style lang="...">` blocks by blanking out their contents,
 	// so that the Svelte parser doesn't throw errors on unknown languages.
+	// Whitespace is kept, so that positions in the AST still match the source.
 	const styles: string[] = [];
 	const sourceWithSafeStyles = source.replace(
 		STYLE_TAG_REGEX,
@@ -88,7 +89,8 @@ export function parseSvelte(source: string): { ast: utils.SvelteAst.Root } & Par
 			if (!LANG_ATTRIBUTE_REGEX.test(attributes)) return match;
 
 			styles.push(content);
-			return `${openingTag}/* */</style>`;
+			const closingTag = match.slice(openingTag.length + content.length);
+			return openingTag + content.replace(/\S/g, ' ') + closingTag;
 		}
 	);
 	const ast = utils.parseSvelte(sourceWithSafeStyles);

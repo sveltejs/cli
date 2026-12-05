@@ -71,9 +71,7 @@ test('configures the plugin prompt', ({ expect: vExpect }) => {
 	vExpect(mdsvex.options.plugins.options.map(({ label }) => label)).toEqual(
 		mdsvex.options.plugins.options.map(({ value }) => value)
 	);
-	vExpect(mdsvex.nextSteps?.({} as never).join('\n')).toContain(
-		'https://marketplace.visualstudio.com/items?itemName=mdsvex.vscode-pfm'
-	);
+	vExpect(mdsvex.nextSteps?.({} as never).join('\n')).toContain('https://mdsvex.pngwn.at/docs');
 });
 
 test.concurrent.for(testCases)('mdsvex $kind.type $variant', async (testCase, { page, ...ctx }) => {

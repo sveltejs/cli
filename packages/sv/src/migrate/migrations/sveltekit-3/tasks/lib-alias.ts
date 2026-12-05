@@ -4,7 +4,7 @@ import { transforms } from '@sveltejs/sv-utils';
 import { defineMigrationTask } from '../../../index.ts';
 import { createMigrationTaskComment, MIGRATION_TASK_MARKER } from '../../../migration-task.ts';
 
-const LIB_ALIAS = /(?<=['"`])\$lib(\/(.+)['"`]|['"`])/g;
+const LIB_ALIAS = /(?<=(['"`]))\$lib(\/(.*?)\1|\1)/g;
 const STYLE_TAG = /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi;
 
 function libSubpathImports(libDir: string): Record<string, string> {
@@ -26,23 +26,20 @@ export default defineMigrationTask({
 
 		sv.files(
 			{
-				include: `**/*.{svelte,svelte.ts,svelte.js,ts,js,svx,md}`,
+				include: [
+					`**/*.{svelte,svelte.ts,svelte.js,ts,js,svx,md}`,
+					`**/.storybook/**/*.{svelte,svelte.ts,svelte.js,ts,js,svx,md}`
+				],
 				where: (content) => content.includes('$lib')
 			},
-			(content, file) => {
-				let styleLibPath = path.posix.relative(
-					path.posix.dirname(file.replaceAll('\\', '/')),
-					directory.lib.replaceAll('\\', '/')
-				);
-				if (!styleLibPath.startsWith('.')) styleLibPath = `./${styleLibPath}`;
-
+			(content) => {
 				const rewritten = content
 					.replace(
 						STYLE_TAG,
 						(_, open, css: string, close) =>
-							`${open}${css.replace(LIB_ALIAS, (match) => match.replace('$lib', styleLibPath))}${close}`
+							`${open}${css.replace(LIB_ALIAS, (match) => match.replace('$lib', '#lib'))}${close}`
 					)
-					.replace(LIB_ALIAS, (match, _, import_path) => {
+					.replace(LIB_ALIAS, (match, _quote, _, import_path) => {
 						match = match.replace('$lib', '#lib');
 						// Add explicit file extensions
 						if (import_path && !import_path.endsWith('.js') && !import_path.endsWith('.ts')) {
