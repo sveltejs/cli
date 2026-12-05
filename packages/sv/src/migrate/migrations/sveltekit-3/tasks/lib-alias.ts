@@ -4,7 +4,6 @@ import { transforms } from '@sveltejs/sv-utils';
 import { defineMigrationTask } from '../../../index.ts';
 import { createMigrationTaskComment, MIGRATION_TASK_MARKER } from '../../../migration-task.ts';
 
-// `\1` ends the match at the quote that opened it, so each `$lib` path on a line is its own match
 const LIB_ALIAS = /(?<=(['"`]))\$lib(\/(.*?)\1|\1)/g;
 const STYLE_TAG = /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi;
 

@@ -2,4 +2,4 @@
 'sv': patch
 ---
 
-fix(migrate): rewrite every `$lib` path on a line in the `sveltekit-3` `lib-alias` task
+fix(migrate): `lib-alias` task rewrites every instance of `$lib` instead of just the first instance in a line
