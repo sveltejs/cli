@@ -8,12 +8,7 @@ import { isNodeError } from './common.js';
 import { detectPackageManager } from './package-manager.ts';
 import { findWorkspaceRoot } from './workspace.ts';
 
-/**
- * The one formatting policy, shared by `sv create`, `sv add` and `sv migrate`:
- * run the nearest `format`/`fmt` script up to the workspace root. The script
- * owns its scope, its config and its tooling — `sv` never invokes a formatter
- * directly, so projects without such a script are left untouched.
- */
+/** run the nearest `format`/`fmt` script up to the workspace root */
 export async function formatFiles(options: { cwd: string }): Promise<void> {
 	p.log.info('Looking for a script to format changes with');
 	const script = findFormatScript(options.cwd);
