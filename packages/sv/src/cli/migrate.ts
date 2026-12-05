@@ -130,16 +130,10 @@ export const migrate = new Command('migrate')
 			if (!tasks) return;
 
 			resetMigrationTaskCount();
-			const modifiedFiles = await applyTasks(verifiedOptions, tasks, legacyMigration);
+			await applyTasks(verifiedOptions, tasks, legacyMigration);
 			if (legacyMigration) return;
 
 			const workspace = await createWorkspace({ cwd: verifiedOptions.cwd });
-			await formatFiles({
-				cwd: workspace.cwd,
-				packageManager: workspace.packageManager,
-				filesToFormat: modifiedFiles.values().toArray(),
-				strategy: 'project-script-then-files-only'
-			});
 
 			const packageManager =
 				verifiedOptions.install === false
@@ -165,6 +159,8 @@ export const migrate = new Command('migrate')
 						executeCommand(workspace, 'execute-local', args, stdio, `${migration.id}:`)
 				});
 			}
+
+			await formatFiles({ cwd: workspace.cwd });
 
 			reportNextSteps();
 		});
