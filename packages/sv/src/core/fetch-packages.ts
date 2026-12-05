@@ -11,7 +11,7 @@ import pkg from '../../package.json' with { type: 'json' };
 import * as common from './common.ts';
 import { PackageJSONSchema, type PackageJSON } from './common.ts';
 import type { AddonDefinition, AddonReference } from './config.ts';
-import { isBlocklisted } from './npm-registry.ts';
+import { getBlocklist, isBlocklisted } from './npm-registry.ts';
 
 const packageJsonPath = packageJson.up({ cwd: import.meta.dirname });
 if (!packageJsonPath) throw new Error('Could not locate the `package.json` of `sv`');
@@ -233,7 +233,7 @@ export async function getPackageJSON(ref: AddonReference): Promise<{
 	}
 
 	// Check blocklist
-	if (await isBlocklisted(source.packageName)) {
+	if (isBlocklisted(await getBlocklist(), source.packageName)) {
 		common.errorAndExit(
 			`${color.warning(source.packageName)} blocked from being installed. If this is not the intended behavior please open an issue here: https://github.com/sveltejs/cli/issues.`
 		);

@@ -2,7 +2,7 @@ import process from 'node:process';
 import * as p from '@clack/prompts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getAddonDetails } from '../../addons/index.ts';
-import { compatibleCommunityAddons } from '../../core/community-addons.ts';
+import { fetchCommunityAddons } from '../../core/community-addons.ts';
 import {
 	createLoadedAddon,
 	defineAddon,
@@ -19,16 +19,15 @@ vi.mock('@clack/prompts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@clack/prompts')>()),
 	select: vi.fn(),
 	multiselect: vi.fn(),
-	autocompleteMultiselect: vi.fn()
+	autocompleteMultiselect: vi.fn(),
+	spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() }))
 }));
 
 const select = vi.mocked(p.select);
-// a fixture, so a stale baked list (e.g. after an sv major bump) can't break these tests
+// a fixture, so a stale registry response can't break these tests
 vi.mock('../../core/community-addons.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../core/community-addons.ts')>()),
-	compatibleCommunityAddons: vi.fn(() => [
-		{ name: 'x', description: 'X', sv: '^1.0.0', downloads: 1 }
-	])
+	fetchCommunityAddons: vi.fn(() => [{ name: 'x', description: 'X', downloads: 1 }])
 }));
 
 const multiselect = vi.mocked(p.multiselect);
@@ -206,12 +205,12 @@ describe('add-on picker', () => {
 		});
 	});
 
-	it('hides [community] when no community add-on is compatible', async () => {
-		vi.mocked(compatibleCommunityAddons).mockReturnValueOnce([]);
-		multiselect.mockResolvedValue([]);
-		await prompt([], {});
-		const options = multiselect.mock.calls[0][0].options;
-		expect(options.some((o) => o.value === 'community')).toBe(false);
+	it('skips the community picker when the list could not be fetched', async () => {
+		vi.mocked(fetchCommunityAddons).mockRejectedValueOnce(new Error('offline'));
+		multiselect.mockResolvedValue(['community']);
+		const { loadedAddons } = await prompt([], {});
+		expect(ids(loadedAddons)).toEqual([]);
+		expect(autocomplete).not.toHaveBeenCalled();
 	});
 
 	it('continues with official picks when [community] selects nothing', async () => {

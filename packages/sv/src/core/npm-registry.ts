@@ -7,12 +7,12 @@ export type PackageBlocklist = { npm_names: string[] };
 
 let blocklistPromise: Promise<PackageBlocklist> | undefined;
 /** fetched at runtime, so a blocked add-on can be removed without an `sv` release */
-function getBlocklist(): Promise<PackageBlocklist> {
+export function getBlocklist(): Promise<PackageBlocklist> {
 	return (blocklistPromise ??= downloadJson(BLOCKLIST_URL));
 }
 
-export async function isBlocklisted(name: string): Promise<boolean> {
-	return getBlocklist().then((blocklist) => blocklist.npm_names.includes(name));
+export function isBlocklisted(blocklist: PackageBlocklist, name: string): boolean {
+	return blocklist.npm_names.includes(name);
 }
 
 /* these names reach a command line, so a leading `-` (read as a flag) is not allowed */

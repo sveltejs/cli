@@ -9,7 +9,11 @@ import * as pkg from 'empathic/package';
 import * as v from 'valibot';
 import { officialAddons as _officialAddons, getAddonDetails } from '../addons/index.ts';
 import * as common from '../core/common.ts';
-import { compatibleCommunityAddons, promptCommunityAddons } from '../core/community-addons.ts';
+import {
+	fetchCommunityAddons,
+	promptCommunityAddons,
+	type CommunityAddon
+} from '../core/community-addons.ts';
 import {
 	type AddonAnswers,
 	type AddonDefinition,
@@ -24,8 +28,8 @@ import {
 } from '../core/config.ts';
 import { applyAddons, orderAddons, setupAddons, withOptionDefaults } from '../core/engine.ts';
 import { downloadPackage, getPackageJSON } from '../core/fetch-packages.ts';
-import { npmPackageUrl, parseNpmSpecifier, registryPackageUrl } from '../core/npm-registry.ts';
 import { formatFiles, isPrettierInstalled } from '../core/formatFiles.ts';
+import { npmPackageUrl, parseNpmSpecifier, registryPackageUrl } from '../core/npm-registry.ts';
 import type { Question } from '../core/options.ts';
 import {
 	AGENT_NAMES,
@@ -348,6 +352,27 @@ export async function resolveNonOfficialAddons(
 		common.errorAndExit(msg);
 	}
 	return selectedAddons;
+}
+
+/**
+ * Fetches the community add-on list for the picker. A failure (e.g. being offline)
+ * only skips the picker, since add-ons can still be installed by name.
+ */
+async function fetchCommunityList(): Promise<CommunityAddon[]> {
+	const { start, stop } = p.spinner();
+	start('Fetching community add-ons');
+	try {
+		const list = await fetchCommunityAddons();
+		stop('Fetched community add-ons');
+		return list;
+	} catch (err) {
+		stop('Failed to fetch community add-ons');
+		p.log.info(
+			`Community add-ons could not be listed: ${err instanceof Error ? err.message : 'Unknown error'}\n` +
+				`They can still be installed by name, e.g. ${color.command('sv add <add-on>')}.`
+		);
+		return [];
+	}
 }
 
 /** Merges the parents' `dependsOn` preferred options; values they disagree on are left for the user. */
@@ -676,14 +701,11 @@ export async function promptAddonQuestions({
 				hint: `${shortDescription} - ${homepage}`
 			}));
 
-		const community = compatibleCommunityAddons();
-		if (community.length > 0) {
-			addonOptions.push({
-				value: COMMUNITY,
-				label: '[community]',
-				hint: 'not reviewed by Svelte maintainers'
-			});
-		}
+		addonOptions.push({
+			value: COMMUNITY,
+			label: '[community]',
+			hint: 'not reviewed by Svelte maintainers'
+		});
 
 		const selected = await p.multiselect({
 			message: `What would you like to add to your project? ${color.dim('(use arrow keys / space bar)')}`,
@@ -702,21 +724,24 @@ export async function promptAddonQuestions({
 		}
 
 		if (selected.includes(COMMUNITY)) {
-			const inputs = await promptCommunityAddons(community);
-			if (inputs.length > 0) {
-				const picked = await resolveAddons(
-					classifyAddons(inputs, options.cwd),
-					options.downloadCheck
-				);
-				for (const { addon } of picked) answers[addon.id] = {};
-				// picked roots skip the dependency-only check further down
-				await common.runAndValidateVerifications(
-					verifyUnsupportedAddons(
-						picked.map((a) => a.addon),
-						await setupAddons(picked, workspace, answers)
-					)
-				);
-				addons.push(...picked);
+			const community = await fetchCommunityList();
+			if (community.length > 0) {
+				const inputs = await promptCommunityAddons(community);
+				if (inputs.length > 0) {
+					const picked = await resolveAddons(
+						classifyAddons(inputs, options.cwd),
+						options.downloadCheck
+					);
+					for (const { addon } of picked) answers[addon.id] = {};
+					// picked roots skip the dependency-only check further down
+					await common.runAndValidateVerifications(
+						verifyUnsupportedAddons(
+							picked.map((a) => a.addon),
+							await setupAddons(picked, workspace, answers)
+						)
+					);
+					addons.push(...picked);
+				}
 			}
 		}
 	}

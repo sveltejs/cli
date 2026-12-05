@@ -1,42 +1,72 @@
 import process from 'node:process';
 import * as p from '@clack/prompts';
+import * as svUtils from '@sveltejs/sv-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { compatibleCommunityAddons, promptCommunityAddons } from '../community-addons.ts';
+import { fetchCommunityAddons, promptCommunityAddons } from '../community-addons.ts';
 
 // ESM namespace exports can't be spied on
+vi.mock('@sveltejs/sv-utils', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@sveltejs/sv-utils')>();
+	return { ...actual, downloadJson: vi.fn() };
+});
+
 vi.mock('@clack/prompts', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@clack/prompts')>();
 	return { ...actual, autocompleteMultiselect: vi.fn(), isCancel: vi.fn(actual.isCancel) };
 });
 
+const downloadJson = vi.mocked(svUtils.downloadJson);
 const autocomplete = vi.mocked(p.autocompleteMultiselect);
 afterEach(() => {
 	autocomplete.mockReset();
 	vi.restoreAllMocks();
 });
 
+// the blocklist is fetched from GitHub, the search from the npm registry
+function mockRegistry(objects: unknown[], blocked: string[] = []) {
+	downloadJson.mockImplementation((url: string) => {
+		if (url.includes('blocklist.json')) return Promise.resolve({ npm_names: blocked });
+		return Promise.resolve({ objects });
+	});
+}
+
 const list = [
-	{ name: 'a', description: 'A', sv: '^1.2.0', downloads: 1200 },
-	{ name: 'b', description: 'B', sv: '^0.9.0', downloads: 50 },
-	{ name: 'c', description: 'C', sv: '*', downloads: 10 },
-	{ name: 'd', description: 'D', sv: '>=1.0.0', downloads: 5 }
+	{ name: 'a', description: 'A', downloads: 1200 },
+	{ name: 'b', description: 'B', downloads: 50 },
+	{ name: 'c', description: 'C', downloads: 10 }
 ];
 
-describe('compatibleCommunityAddons', () => {
-	it('keeps entries matching the running sv major, in order', () => {
-		expect(compatibleCommunityAddons(list, '1.7.0').map((a) => a.name)).toEqual(['a', 'd']);
+describe('fetchCommunityAddons', () => {
+	it('sorts by weekly downloads and strips HTML from descriptions', async () => {
+		mockRegistry([
+			{ package: { name: 'b', description: 'B<href>html' }, downloads: { weekly: 5 } },
+			{ package: { name: 'a', description: 'A' }, downloads: { weekly: 1200 } }
+		]);
+		expect(await fetchCommunityAddons()).toEqual([
+			{ name: 'a', description: 'A', downloads: 1200 },
+			{ name: 'b', description: 'Bhtml', downloads: 5 }
+		]);
 	});
 
-	it('hides unparseable sv ranges', () => {
-		expect(compatibleCommunityAddons(list, '1.7.0').some((a) => a.name === 'c')).toBe(false);
+	it('drops invalid npm names and blocklisted packages', async () => {
+		mockRegistry(
+			[
+				{ package: { name: '-leading-flag', description: 'A' }, downloads: { weekly: 9 } },
+				{ package: { name: 'not an npm name', description: 'B' }, downloads: { weekly: 8 } },
+				{ package: { description: 'C' }, downloads: { weekly: 7 } },
+				{ package: { name: 'blocked', description: 'D' }, downloads: { weekly: 6 } },
+				{ package: { name: 'kept', description: 'E' }, downloads: { weekly: 1 } }
+			],
+			['blocked']
+		);
+		expect(await fetchCommunityAddons()).toEqual([
+			{ name: 'kept', description: 'E', downloads: 1 }
+		]);
 	});
 
-	it('returns empty when nothing matches', () => {
-		expect(compatibleCommunityAddons(list, '2.0.0')).toEqual([]);
-	});
-
-	it('reads the baked list by default', () => {
-		expect(Array.isArray(compatibleCommunityAddons())).toBe(true);
+	it('defaults missing downloads and descriptions', async () => {
+		mockRegistry([{ package: { name: 'bare' } }]);
+		expect(await fetchCommunityAddons()).toEqual([{ name: 'bare', description: '', downloads: 0 }]);
 	});
 });
 
@@ -56,15 +86,14 @@ describe('promptCommunityAddons', () => {
 
 	it('strips terminal escapes and control characters from hints', async () => {
 		const malicious = [
-			{ name: 'csi', description: 'A\x1b[31mred\x1b[0m', sv: '^1.0.0', downloads: 1 },
+			{ name: 'csi', description: 'A\x1b[31mred\x1b[0m', downloads: 1 },
 			{
 				name: 'osc',
 				description: 'B\x1b]8;;https://evil.example\x07link\x1b]8;;\x07',
-				sv: '^1.0.0',
 				downloads: 2
 			},
-			{ name: 'osc-st', description: 'C\x1b]0;spoofed title\x1b\\D', sv: '^1.0.0', downloads: 3 },
-			{ name: 'raw', description: 'E\x1b[F\x07G\x7fH\x85I', sv: '^1.0.0', downloads: 4 }
+			{ name: 'osc-st', description: 'C\x1b]0;spoofed title\x1b\\D', downloads: 3 },
+			{ name: 'raw', description: 'E\x1b[F\x07G\x7fH\x85I', downloads: 4 }
 		];
 		autocomplete.mockResolvedValue([]);
 		await promptCommunityAddons(malicious);
