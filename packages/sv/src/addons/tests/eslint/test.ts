@@ -15,9 +15,10 @@ test.concurrent.for(testCases)('eslint $variant', (testCase, { expect, ...ctx })
 	const unlintedFile = 'let foo = "";\nif (Boolean(foo)) {\n//\n}';
 	fs.writeFileSync(path.resolve(cwd, 'src/lib/foo.js'), unlintedFile, 'utf8');
 
+	const beforeFix = execSync('pnpm', ['lint'], { nodeOptions: { cwd } });
 	expect(
-		execSync('pnpm', ['lint'], { nodeOptions: { cwd } }).exitCode,
-		'lint should fail on unlinted file'
+		beforeFix.exitCode,
+		`lint should fail on unlinted file.\nstdout:\n${beforeFix.stdout}\nstderr:\n${beforeFix.stderr}`
 	).not.toBe(0);
 
 	expect(
@@ -25,8 +26,9 @@ test.concurrent.for(testCases)('eslint $variant', (testCase, { expect, ...ctx })
 		'eslint --fix should succeed'
 	).toBe(0);
 
+	const afterFix = execSync('pnpm', ['lint'], { nodeOptions: { cwd } });
 	expect(
-		execSync('pnpm', ['lint'], { nodeOptions: { cwd } }).exitCode,
-		'lint should pass after fix'
+		afterFix.exitCode,
+		`lint should pass after fix.\nstdout:\n${afterFix.stdout}\nstderr:\n${afterFix.stderr}\nfixed file:\n${fs.readFileSync(path.resolve(cwd, 'src/lib/foo.js'), 'utf8')}`
 	).toBe(0);
 });

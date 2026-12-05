@@ -12,18 +12,24 @@ const { test, testCases } = setupTest(
 test.concurrent.for(testCases)('vitest $variant', (testCase, { expect, ...ctx }) => {
 	const cwd = ctx.cwd(testCase);
 
+	const playwrightInstall = execSync('pnpm', ['exec', 'playwright', 'install', 'chromium'], {
+		nodeOptions: {
+			cwd,
+			timeout: 2 * 60_000,
+			shell: true
+		}
+	});
 	expect(
-		execSync('pnpm', ['exec', 'playwright', 'install', 'chromium'], {
-			nodeOptions: {
-				cwd,
-				timeout: 2 * 60_000,
-				shell: true
-			}
-		}).exitCode
+		playwrightInstall.exitCode,
+		`playwright install should succeed.\nstdout:\n${playwrightInstall.stdout}\nstderr:\n${playwrightInstall.stderr}`
 	).toBe(0);
 
+	const testRun = execSync('pnpm', ['test'], {
+		nodeOptions: { cwd, shell: true, timeout: 2 * 60_000 }
+	});
 	expect(
-		execSync('pnpm', ['test'], { nodeOptions: { cwd, shell: true, timeout: 2 * 60_000 } }).exitCode
+		testRun.exitCode,
+		`generated project tests should pass.\nstdout:\n${testRun.stdout}\nstderr:\n${testRun.stderr}`
 	).toBe(0);
 
 	const viteFile = ['vite.config.ts', 'vite.config.js']

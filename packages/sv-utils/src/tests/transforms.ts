@@ -115,6 +115,17 @@ describe('transforms', () => {
 			expect(result).toContain('<p>world</p>');
 		});
 
+		it('keeps positions in line with the source after styles with a lang attribute', () => {
+			const input =
+				'<style lang="scss">\n\t.foo { color: red; } // SCSS comment\n</style >\n\n<p>hello</p>';
+
+			transforms.svelte(({ ast, content }) => {
+				const node = ast.fragment.nodes.find((node) => node.type === 'RegularElement');
+
+				expect(content.slice(node?.start, node?.end)).toBe('<p>hello</p>');
+			})(input);
+		});
+
 		it('abort: returns false if transform is cancelled', () => {
 			const input = '<p>hello</p>';
 			expect(transforms.svelte(() => false)(input)).toBe(false);

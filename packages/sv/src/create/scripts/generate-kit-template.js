@@ -1,8 +1,8 @@
 // @ts-check
 import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { format } from 'oxfmt';
-import { transform } from 'sucrase';
 import oxfmtConfig from '../../../../../oxfmt.config.ts';
 import { mkdirp } from '../utils.ts';
 
@@ -12,21 +12,15 @@ import { mkdirp } from '../utils.ts';
 const pkgRoot = path.resolve(import.meta.dirname, '..');
 
 /** @param {string} content */
-export async function strip_typescript(content) {
-	let { code } = transform(content, {
-		transforms: ['typescript'],
-		disableESTransforms: true
-	});
+export function strip_typescript(content) {
+	let code = stripTypeScriptTypes(content, { mode: 'strip' });
 
-	// sucrase leaves invalid class fields intact
-	code = code.replace(/^\s*[a-z]+;$/gm, '');
+	// `stripTypeScriptTypes` replace types with whitespace which we remove here
+	code = code.replace(/^[ \t]*[a-z]+[ \t]*;[ \t]*$/gm, '');
 
 	// Replace "local import" that ends with ".ts" to ".js"
 	code = code.replace(/import (.+?) from ['"](.+?)\.ts['"]/g, 'import $1 from "$2.js"');
-
-	const result = await format('file.js', code, oxfmtConfig);
-
-	return result.code;
+	return code;
 }
 
 /** @param {string} content */
@@ -163,89 +157,47 @@ export async function generate_kit_template(dist) {
 				continue;
 			}
 
-			if (/\.(ts|svelte)$/.test(name)) {
-				const contents = fs.readFileSync(path.join(cwd, name), 'utf8');
+			const contents = fs.readFileSync(path.join(cwd, name), 'utf8');
 
-				if (name.endsWith('.d.ts')) {
-					if (name.endsWith('app.d.ts')) types.checkjs.push({ name, contents });
-					types.typescript.push({ name, contents });
-				} else if (name.endsWith('.ts')) {
-					const js = await strip_typescript(contents);
+			// `.d.ts` must be checked before `.ts`
+			if (name.endsWith('.d.ts')) {
+				if (name.endsWith('app.d.ts')) types.checkjs.push({ name, contents });
+				types.typescript.push({ name, contents });
+			} else if (name.endsWith('.ts')) {
+				const js = (await format('file.js', strip_typescript(contents), oxfmtConfig)).code;
+				const js_name = name.replace(/\.ts$/, '.js');
 
-					types.typescript.push({
-						name,
-						contents: strip_jsdoc(contents)
-					});
+				types.typescript.push({ name, contents: strip_jsdoc(contents) });
+				types.checkjs.push({ name: js_name, contents: js });
+				types.none.push({ name: js_name, contents: strip_jsdoc(js) });
+			} else if (name.endsWith('.svelte')) {
+				// we jump through some hoops, rather than just using svelte.preprocess,
+				// so that the output preserves the original formatting to the extent
+				// possible (e.g. preserving double line breaks); oxfmt then tidies up
+				// the end result
+				const js_contents = await replace_async(
+					contents,
+					/<script([^>]+)>([\s\S]+?)<\/script>/g,
+					async (
+						/** @type {any} */ m,
+						/** @type {string} */ attrs,
+						/** @type {string} */ typescript
+					) => {
+						const transformed = strip_typescript(typescript);
 
-					types.checkjs.push({
-						name: name.replace(/\.ts$/, '.js'),
-						contents: js
-					});
+						const contents = (await format('file.js', transformed, oxfmtConfig)).code
+							.trim()
+							.replace(/^(.)/gm, '\t$1');
 
-					types.none.push({
-						name: name.replace(/\.ts$/, '.js'),
-						contents: strip_jsdoc(js)
-					});
-				} else {
-					// we jump through some hoops, rather than just using svelte.preprocess,
-					// so that the output preserves the original formatting to the extent
-					// possible (e.g. preserving double line breaks). Sucrase is the best
-					// tool for the job because it just removes the types; Prettier then
-					// tidies up the end result
-					const js_contents = await replace_async(
-						contents,
-						/<script([^>]+)>([\s\S]+?)<\/script>/g,
-						async (
-							/** @type {any} */ m,
-							/** @type {string} */ attrs,
-							/** @type {string} */ typescript
-						) => {
-							// Sucrase assumes 'unused' imports (which _are_ used, but only
-							// in the markup) are type imports, and strips them. This step
-							// prevents it from drawing that conclusion
-							const imports = [];
-							const import_pattern = /import (.+?) from/g;
-							let import_match;
-							while ((import_match = import_pattern.exec(typescript))) {
-								const word_pattern = /[a-z_$][a-z0-9_$]*/gi;
-								let word_match;
-								// @ts-ignore
-								while ((word_match = word_pattern.exec(import_match[1]))) {
-									imports.push(word_match[0]);
-								}
-							}
+						return `<script${attrs.replace(' lang="ts"', '')}>\n${contents}\n</script>`;
+					}
+				);
 
-							const suffix = `\n${imports.join(',')}`;
-
-							const transformed = transform(typescript + suffix, {
-								transforms: ['typescript'],
-								disableESTransforms: true
-							}).code.slice(0, -suffix.length);
-
-							const contents = (await format('file.js', transformed, oxfmtConfig)).code
-								.trim()
-								.replace(/^(.)/gm, '\t$1');
-
-							return `<script${attrs.replace(' lang="ts"', '')}>\n${contents}\n</script>`;
-						}
-					);
-
-					types.typescript.push({
-						name,
-						contents: strip_jsdoc(contents)
-					});
-
-					types.checkjs.push({
-						name,
-						contents: js_contents
-					});
-
-					types.none.push({
-						name,
-						contents: strip_jsdoc(js_contents)
-					});
-				}
+				types.typescript.push({ name, contents: strip_jsdoc(contents) });
+				types.checkjs.push({ name, contents: js_contents });
+				types.none.push({ name, contents: strip_jsdoc(js_contents) });
 			} else {
+				// catch-all: everything else is saved as-is
 				const dest = path.join(assets, name.replace(/^\./, 'DOT-'));
 				mkdirp(path.dirname(dest));
 				fs.copyFileSync(path.join(cwd, name), dest);
