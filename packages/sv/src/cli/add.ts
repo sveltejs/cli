@@ -23,7 +23,7 @@ import {
 } from '../core/config.ts';
 import { applyAddons, orderAddons, setupAddons, withOptionDefaults } from '../core/engine.ts';
 import { downloadPackage, getPackageJSON } from '../core/fetch-packages.ts';
-import { formatFiles, isPrettierInstalled } from '../core/formatFiles.ts';
+import { formatFiles } from '../core/formatFiles.ts';
 import type { Question } from '../core/options.ts';
 import {
 	AGENT_NAMES,
@@ -913,7 +913,11 @@ export async function runAddonsApply({
 	}
 
 	// the formatter has to be on disk: either we just installed it, or it was already there
-	if (depsInstalled || isPrettierInstalled(options.cwd)) {
+	if (
+		depsInstalled ||
+		common.isPkgInstalled(options.cwd, 'prettier') ||
+		common.isPkgInstalled(options.cwd, 'oxfmt')
+	) {
 		await formatFiles({
 			packageManager: packageManager ?? workspace.packageManager,
 			cwd: options.cwd,

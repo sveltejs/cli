@@ -208,6 +208,102 @@ export const addPrettierMdsvex: TransformFn = transforms.script(({ ast, js }) =>
 });
 
 /**
+ * Path of the oxfmt config file we generate.
+ */
+export function oxfmtConfigPath(): string {
+	return 'oxfmt.config.ts';
+}
+
+/**
+ * Creates a `oxfmt.config.ts` file with our defaults. Bails (leaving the file untouched)
+ * if a config is already defined.
+ */
+export const createOxfmtConfig = (opts: { tailwind: boolean; stylesheet?: string }): TransformFn =>
+	transforms.script(({ ast, comments, js }) => {
+		if (ast.body.some((node) => node.type === 'ExportDefaultDeclaration')) {
+			log.warn(`A ${color.warning('oxfmt')} config already exists. Skipping initialization.`);
+			return false;
+		}
+
+		// @see https://oxc.rs/docs/guide/usage/formatter/ignore-files.html
+		const ignorePatterns = [
+			"'package-lock.json'",
+			"'pnpm-lock.yaml'",
+			"'yarn.lock'",
+			"'bun.lock'",
+			"'bun.lockb'",
+			"'/static/**'"
+		];
+
+		const defaultConfig = [
+			'useTabs: true',
+			'singleQuote: true',
+			"trailingComma: 'none'",
+			'printWidth: 100',
+			'svelte: true',
+			`ignorePatterns: [${ignorePatterns.join(', ')}]`
+		];
+
+		if (opts.tailwind) {
+			if (opts.stylesheet) {
+				defaultConfig.push(`sortTailwindcss: {stylesheet: '${opts.stylesheet}'}`);
+			} else {
+				defaultConfig.push('sortTailwindcss: true');
+			}
+		}
+
+		js.common.appendFromString(ast, {
+			comments,
+			code: `
+				import { defineConfig } from 'oxfmt';
+
+				export default defineConfig({
+					${defaultConfig.join(', ')}
+				});
+			`
+		});
+	});
+
+/**
+ * Augments an existing `oxfmt.config.ts` config object with the tailwindcss setting.
+ * Used when oxfmt was added before tailwindcss.
+ */
+export const addOxfmtTailwind = (opts: { stylesheet: string }): TransformFn =>
+	transforms.script(({ ast, js }) => {
+		if (!ast.body.some((node) => node.type === 'ExportDefaultDeclaration')) return false;
+
+		const { value } = js.exports.createDefault(ast, {
+			fallback: js.functions.createCall({ name: 'defineConfig', args: [] })
+		});
+
+		if (value.type !== 'CallExpression') return false;
+
+		const config = js.functions.getArgument(value, {
+			index: 0,
+			fallback: js.object.create({})
+		});
+
+		const hasSortTailwindcss = config.properties.some(
+			(p) =>
+				p.type === 'Property' && p.key.type === 'Identifier' && p.key.name === 'sortTailwindcss'
+		);
+
+		if (!hasSortTailwindcss) {
+			if (opts.stylesheet) {
+				js.object.property(config, {
+					name: 'sortTailwindcss',
+					fallback: js.object.create({ stylesheet: opts.stylesheet })
+				});
+			} else {
+				js.object.property(config, {
+					name: 'sortTailwindcss',
+					fallback: js.common.createLiteral(true)
+				});
+			}
+		}
+	});
+
+/**
  * Returns the corresponding `@types/node` version for the version of Node.js running in the current process.
  *
  * If the installed version of Node.js is from a `Current` release, then the major is decremented to
