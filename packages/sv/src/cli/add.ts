@@ -24,6 +24,7 @@ import {
 } from '../core/config.ts';
 import { applyAddons, orderAddons, setupAddons, withOptionDefaults } from '../core/engine.ts';
 import { downloadPackage, getPackageJSON } from '../core/fetch-packages.ts';
+import { npmPackageUrl, parseNpmSpecifier, registryPackageUrl } from '../core/npm-registry.ts';
 import { formatFiles, isPrettierInstalled } from '../core/formatFiles.ts';
 import type { Question } from '../core/options.ts';
 import {
@@ -193,33 +194,15 @@ export function classifyAddons(inputs: AddonInput[], cwd: string): AddonReferenc
 				source
 			});
 		} else {
-			// npm package - normalize and extract name/tag
-			const normalized = input.specifier.startsWith('@')
-				? input.specifier.includes('/')
-					? input.specifier
-					: input.specifier + '/sv'
-				: input.specifier;
-
-			// Split name and tag: @scope/name@version or name@version
-			let packageName: string;
-			let tag: string;
-			if (normalized.startsWith('@')) {
-				// Scoped: @scope/name or @scope/name@version
-				const slashIndex = normalized.indexOf('/');
-				const afterSlash = normalized.slice(slashIndex + 1);
-				const [name, version = 'latest'] = afterSlash.split('@');
-				packageName = normalized.slice(0, slashIndex + 1) + name;
-				tag = version;
-			} else {
-				// Unscoped: name or name@version
-				const [name, version = 'latest'] = normalized.split('@');
-				packageName = name;
-				tag = version;
-			}
-
-			const npmUrl = `https://www.npmjs.com/package/${packageName}`;
-			const registryUrl = `https://registry.npmjs.org/${packageName}/${tag}`;
-			const source: AddonSource = { kind: 'npm', packageName, tag, npmUrl, registryUrl };
+			// npm package
+			const { packageName, tag } = parseNpmSpecifier(input.specifier);
+			const source: AddonSource = {
+				kind: 'npm',
+				packageName,
+				tag,
+				npmUrl: npmPackageUrl(packageName),
+				registryUrl: registryPackageUrl(packageName, tag)
+			};
 			seen.set(input.specifier, {
 				specifier: input.specifier,
 				options: input.options,
