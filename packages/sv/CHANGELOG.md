@@ -1,5 +1,29 @@
 # sv
 
+## 1.7.2
+
+### Patch Changes
+
+- fix(devtools): ensure project meets minimum requirements ([#1508](https://github.com/sveltejs/cli/pull/1508))
+
+- fix: remove `sideEffects` field from library template package.json ([#1516](https://github.com/sveltejs/cli/pull/1516))
+
+- fix(mdsvex): link to docs instead of vscode extension ([#1519](https://github.com/sveltejs/cli/pull/1519))
+
+- fix(migrate): emit `#lib` inside `<style>` tags following an upstream fix in `vite@8.4.0` ([#1513](https://github.com/sveltejs/cli/pull/1513))
+
+- fix(paraglide): set strategy to `url` ([#1527](https://github.com/sveltejs/cli/pull/1527))
+
+- fix(drizzle): allow public key retrieval for the local `mysql2` docker database to support `mysql2@3.26` ([#1522](https://github.com/sveltejs/cli/pull/1522))
+
+- fix(sv): no longer add `esbuild` to `allowBuilds` in `pnpm` when the project uses Vite 8 or newer ([#1523](https://github.com/sveltejs/cli/pull/1523))
+
+- fix(migrate): `lib-alias` task rewrites every instance of `$lib` instead of just the first instance in a line ([#1530](https://github.com/sveltejs/cli/pull/1530))
+
+- fix(migrate): narrow search pattern for the `error()` migration ([#1518](https://github.com/sveltejs/cli/pull/1518))
+- Updated dependencies [[`c1e9f9e`](https://github.com/sveltejs/cli/commit/c1e9f9e3a0751f55e85132490f76fe2453eb6a4e), [`713e6b6`](https://github.com/sveltejs/cli/commit/713e6b6af8d5be817d6d2fb4d4c8cfeb677c6066)]:
+  - @sveltejs/sv-utils@1.2.0
+
 ## 1.7.1
 
 ### Patch Changes
