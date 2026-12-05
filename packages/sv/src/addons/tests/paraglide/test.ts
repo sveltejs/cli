@@ -19,7 +19,7 @@ const { test, testCases, prepareServer } = setupTest(
 test.concurrent.for(testCases)('paraglide $variant', async (testCase, { page, ...ctx }) => {
 	const cwd = ctx.cwd(testCase);
 
-	const { close } = await prepareServer({ cwd, page });
+	const { url, close } = await prepareServer({ cwd, page });
 	// kill server process when we're done
 	ctx.onTestFinished(async () => await close());
 
@@ -34,4 +34,9 @@ test.concurrent.for(testCases)('paraglide $variant', async (testCase, { page, ..
 	const declarationsPath = path.resolve(cwd, 'src/lib/paraglide/messages.virtual.d.ts');
 	const declarations = fs.readFileSync(declarationsPath, 'utf8');
 	expect(declarations).toContain('hello_world');
+
+	// localized URLs resolve to their locale
+	await page.goto(`${url}fr/demo/paraglide`);
+	await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+	await expect(page.locator('h1')).toContainText('from fr');
 });

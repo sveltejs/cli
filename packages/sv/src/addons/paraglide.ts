@@ -89,6 +89,7 @@ const addon: Addon<AddonOptions<ParaglideOptions>, 'paraglide'> = defineAddon({
 					code: `${vitePluginName}({
 					project: './project.inlang',
 					outdir: './${paraglideOutDir}',
+					strategy: ['url', 'cookie', 'baseLocale'],
 					emitTsDeclarations: true
 				})`
 				});
