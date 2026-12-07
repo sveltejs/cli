@@ -10,8 +10,6 @@ const RUNES = new Set([
 	'$host'
 ]);
 
-const STYLE_REGEX = /<style\b[^>]*>[\s\S]*?<\/style\s*>/gi;
-
 /**
  * Turns the `{@const x = y}` tags of a component into `{const x = $derived(y)}` declaration tags.
  *
@@ -24,9 +22,7 @@ const STYLE_REGEX = /<style\b[^>]*>[\s\S]*?<\/style\s*>/gi;
  * @returns the migrated component, or `false` when there is nothing to migrate
  */
 export function migrateConstTags(content: string, runes: boolean | undefined): string | false {
-	// `parse.svelte` swaps the contents of `<style lang="...">` for a placeholder of another length,
-	// which moves everything after it. Blanking the styles out keeps positions in line with `content`
-	const { ast } = parse.svelte(content.replace(STYLE_REGEX, (style) => style.replace(/\S/g, ' ')));
+	const { ast } = parse.svelte(content);
 
 	// the same order of precedence as the compiler
 	if (!(ast.options?.runes ?? runes ?? usesRunes(ast))) return false;
