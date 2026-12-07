@@ -50,6 +50,10 @@ The migration only changes patterns it can identify safely. Review `@migration-t
 
 Migrates `$app/stores` usage to `$app/state` in `.svelte` files. See the [migration guide](/docs/kit/migrating-to-sveltekit-2#SvelteKit-2.12:-$app-stores-deprecated) for more details.
 
+### `add-types`
+
+Adds explicit TypeScript and JSDoc type annotations to SvelteKit `.ts` and `.js` files (`+page`, `+page.server`, `+layout`, `+layout.server`, `+server`, hooks, and param matchers) that previously relied on automatic type annotations.
+
 ## Legacy migrations
 
 The migrations below run through `svelte-migrate@1`. They remain available so older projects can move forward, but they no longer receive fixes or support for newly discovered code patterns. Commit your project first and carefully review their output.
