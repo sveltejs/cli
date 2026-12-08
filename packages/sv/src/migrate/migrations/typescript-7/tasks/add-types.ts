@@ -11,7 +11,9 @@ import { addTypesToFile, classifyKitFile, type KitFileSettings } from './add-typ
 export default defineMigrationTask({
 	id: 'add-types',
 	description: 'Add explicit TypeScript and JSDoc type annotations to SvelteKit files',
-	run: ({ sv, cwd, dependencyVersion, directory }) => {
+	run: ({ sv, cwd, isKit, dependencyVersion, directory }) => {
+		if (!isKit) return;
+
 		const settings = readKitFileSettings(cwd, directory.kitRoutes);
 		const kitHooksImportPath = resolveHooksTypesFrom(dependencyVersion('@sveltejs/kit'));
 

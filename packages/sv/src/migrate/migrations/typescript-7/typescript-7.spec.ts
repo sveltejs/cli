@@ -3,13 +3,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { transforms } from '@sveltejs/sv-utils';
 import { describe, expect, test } from 'vitest';
-import addTypesMigration from './index.ts';
+import { prepareSvApi } from '../../../core/engine.ts';
+import { createWorkspace } from '../../../core/workspace.ts';
+import type { TaskWithOptions } from '../../index.ts';
+import typescript7Migration from './index.ts';
 import { readKitFileSettings } from './tasks/add-types.ts';
 import {
 	addTypesToFile,
 	classifyKitFile,
 	type KitFileSettings
 } from './tasks/add-types/migrate.ts';
+import packageJsonTask, { stripTsgoFlagsFromSvelteCheck } from './tasks/package-json.ts';
+import tsconfigTask from './tasks/tsconfig.ts';
 
 const defaultSettings: KitFileSettings = {
 	routesPath: 'src/routes',
@@ -778,32 +783,647 @@ export default defineConfig({
 	});
 });
 
-describe('add-types migration setup', () => {
-	test('throws when @sveltejs/kit is not in package.json', () => {
+function withTempProject(files: Record<string, string>, fn: (cwd: string) => Promise<void> | void) {
+	return async () => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-ts7-'));
+		try {
+			for (const [relativePath, content] of Object.entries(files)) {
+				const fullPath = path.join(cwd, relativePath);
+				fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+				fs.writeFileSync(fullPath, content);
+			}
+			await fn(cwd);
+		} finally {
+			fs.rmSync(cwd, { recursive: true, force: true });
+		}
+	};
+}
+
+async function runTasks(cwd: string, tasks: Array<{ run: (opts: any) => Promise<void> | void }>) {
+	const allModified = new Set<string>();
+	for (const task of tasks) {
+		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
+		const { sv, finalize } = prepareSvApi(workspace);
+		await task.run({ sv, ...workspace });
+		for (const file of finalize().modifiedFiles) allModified.add(file);
+	}
+	return allModified;
+}
+
+describe('package-json task', () => {
+	test(
+		'bumps TS, SvelteKit 3, svelte, svelte-check and adds @sveltejs/ts-content-mapper',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						devDependencies: {
+							'@sveltejs/kit': '^3.0.0',
+							svelte: '^5.55.0',
+							'svelte-check': '^4.7.0',
+							typescript: '^6.0.0'
+						}
+					},
+					null,
+					'\t'
+				)
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [packageJsonTask]);
+				expect([...modified]).toEqual(['package.json']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
+					devDependencies: {
+						'@sveltejs/kit': '^3.5.0',
+						'@sveltejs/ts-content-mapper': '^0.2.0',
+						svelte: '^5.60.0',
+						'svelte-check': '^4.8.0',
+						typescript: '^7.1.0'
+					}
+				});
+			}
+		)
+	);
+
+	test(
+		'is a no-op when dependencies are already at or above TS 7 minimums',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						devDependencies: {
+							'@sveltejs/kit': '^3.6.0',
+							'@sveltejs/ts-content-mapper': '^0.3.0',
+							svelte: '^5.61.0',
+							'svelte-check': '^4.9.0',
+							typescript: '^7.2.0'
+						}
+					},
+					null,
+					'\t'
+				)
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [packageJsonTask]);
+				expect([...modified]).toEqual([]);
+			}
+		)
+	);
+
+	test(
+		'works in non-SvelteKit projects without adding @sveltejs/kit',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						devDependencies: {
+							svelte: '^5.55.0',
+							'svelte-check': '^4.7.0',
+							typescript: '^6.0.0'
+						}
+					},
+					null,
+					'\t'
+				)
+			},
+			async (cwd) => {
+				await runTasks(cwd, [packageJsonTask]);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
+					devDependencies: {
+						'@sveltejs/ts-content-mapper': '^0.2.0',
+						svelte: '^5.60.0',
+						'svelte-check': '^4.8.0',
+						typescript: '^7.1.0'
+					}
+				});
+			}
+		)
+	);
+
+	test(
+		'respects tsrs without adding typescript and keeps dependencies in their existing section',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						dependencies: {
+							svelte: '^5.55.0'
+						},
+						devDependencies: {
+							'svelte-check': '^4.7.0',
+							tsrs: '^7.1.0'
+						}
+					},
+					null,
+					'\t'
+				)
+			},
+			async (cwd) => {
+				await runTasks(cwd, [packageJsonTask]);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
+					dependencies: {
+						svelte: '^5.60.0'
+					},
+					devDependencies: {
+						'@sveltejs/ts-content-mapper': '^0.2.0',
+						'svelte-check': '^4.8.0',
+						tsrs: '^7.1.0'
+					}
+				});
+			}
+		)
+	);
+	test(
+		'removes @typescript/native-preview and strips --tsgo flags from svelte-check scripts when unused in code',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						scripts: {
+							check: 'svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --tsgo',
+							'check:exp': 'svelte-check --tsgo-experimental-api --watch',
+							other: 'my-tool --tsgo'
+						},
+						devDependencies: {
+							'@typescript/native-preview': '7.0.0-dev.20260707.2',
+							svelte: '^5.60.0',
+							'svelte-check': '^4.8.0',
+							typescript: '^7.1.0',
+							'@sveltejs/ts-content-mapper': '^0.2.0'
+						}
+					},
+					null,
+					'\t'
+				),
+				'src/note.ts': `// previously used @typescript/native-preview\nexport const note = '@typescript/native-preview';\n`
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [packageJsonTask]);
+				expect([...modified]).toEqual(['package.json']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
+					scripts: {
+						check: 'svelte-kit sync && svelte-check --tsconfig ./tsconfig.json',
+						'check:exp': 'svelte-check --watch',
+						other: 'my-tool --tsgo'
+					},
+					devDependencies: {
+						'@sveltejs/ts-content-mapper': '^0.2.0',
+						svelte: '^5.60.0',
+						'svelte-check': '^4.8.0',
+						typescript: '^7.1.0'
+					}
+				});
+			}
+		)
+	);
+
+	test(
+		'keeps @typescript/native-preview and --tsgo flags when explicitly imported in code',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						scripts: {
+							check: 'svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --tsgo'
+						},
+						devDependencies: {
+							'@sveltejs/ts-content-mapper': '^0.2.0',
+							'@typescript/native-preview': '7.0.0-dev.20260707.2',
+							svelte: '^5.60.0',
+							'svelte-check': '^4.8.0',
+							typescript: '^7.1.0'
+						}
+					},
+					null,
+					'\t'
+				),
+				'src/tools/ts.ts': `import ts from '@typescript/native-preview';\nexport const version = ts;\n`
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [packageJsonTask]);
+				expect([...modified]).toEqual([]);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
+					scripts: {
+						check: 'svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --tsgo'
+					},
+					devDependencies: {
+						'@sveltejs/ts-content-mapper': '^0.2.0',
+						'@typescript/native-preview': '7.0.0-dev.20260707.2',
+						svelte: '^5.60.0',
+						'svelte-check': '^4.8.0',
+						typescript: '^7.1.0'
+					}
+				});
+			}
+		)
+	);
+
+	test(
+		'keeps @typescript/native-preview when dynamically imported or imported from a .svelte file',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						scripts: {
+							check: 'svelte-check --tsgo-experimental-api'
+						},
+						devDependencies: {
+							'@sveltejs/ts-content-mapper': '^0.2.0',
+							'@typescript/native-preview': '7.0.0-dev.20260707.2',
+							svelte: '^5.60.0',
+							'svelte-check': '^4.8.0',
+							typescript: '^7.1.0'
+						}
+					},
+					null,
+					'\t'
+				),
+				'src/App.svelte': `<script lang="ts">\n\tconst mod = import('@typescript/native-preview/package.json');\n</script>\n`
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [packageJsonTask]);
+				expect([...modified]).toEqual([]);
+			}
+		)
+	);
+
+	test(
+		'removes @typescript/native, adds typescript if missing, and strips --tsgo flags when unused in code',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						scripts: {
+							check: 'svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --tsgo'
+						},
+						devDependencies: {
+							'@sveltejs/ts-content-mapper': '^0.2.0',
+							'@typescript/native': 'npm:typescript@^7.1.0',
+							svelte: '^5.60.0',
+							'svelte-check': '^4.8.0'
+						}
+					},
+					null,
+					'\t'
+				)
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [packageJsonTask]);
+				expect([...modified]).toEqual(['package.json']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
+					scripts: {
+						check: 'svelte-kit sync && svelte-check --tsconfig ./tsconfig.json'
+					},
+					devDependencies: {
+						'@sveltejs/ts-content-mapper': '^0.2.0',
+						svelte: '^5.60.0',
+						'svelte-check': '^4.8.0',
+						typescript: '^7.1.0'
+					}
+				});
+			}
+		)
+	);
+
+	test(
+		'keeps @typescript/native and --tsgo flags when explicitly imported in code',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						scripts: {
+							check: 'svelte-check --tsgo'
+						},
+						devDependencies: {
+							'@sveltejs/ts-content-mapper': '^0.2.0',
+							'@typescript/native': 'npm:typescript@^7.1.0',
+							svelte: '^5.60.0',
+							'svelte-check': '^4.8.0'
+						}
+					},
+					null,
+					'\t'
+				),
+				'src/tools/native.ts': `import * as ts from '@typescript/native';\nexport const version = ts.version;\n`
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [packageJsonTask]);
+				expect([...modified]).toEqual([]);
+			}
+		)
+	);
+
+	test('stripTsgoFlagsFromSvelteCheck handles various command shapes', () => {
+		expect(stripTsgoFlagsFromSvelteCheck('svelte-check --tsgo')).toBe('svelte-check');
+		expect(stripTsgoFlagsFromSvelteCheck('svelte-check --tsgo-experimental-api')).toBe(
+			'svelte-check'
+		);
+		expect(
+			stripTsgoFlagsFromSvelteCheck(
+				'svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json'
+			)
+		).toBe('svelte-kit sync && svelte-check --tsconfig ./tsconfig.json');
+		expect(stripTsgoFlagsFromSvelteCheck('svelte-check --tsgo && other --tsgo')).toBe(
+			'svelte-check && other --tsgo'
+		);
+		expect(stripTsgoFlagsFromSvelteCheck('svelte-check --tsgo-other')).toBe(
+			'svelte-check --tsgo-other'
+		);
+	});
+});
+
+describe('tsconfig task', () => {
+	test(
+		'adds contentMappers to tsconfig.json and jsconfig.json',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } }),
+				'jsconfig.json': JSON.stringify(
+					{
+						extends: '$app/tsconfig',
+						compilerOptions: { checkJs: true }
+					},
+					null,
+					'\t'
+				)
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [tsconfigTask]);
+				expect([...modified]).toEqual(['jsconfig.json']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'jsconfig.json'), 'utf8'))).toEqual({
+					extends: '$app/tsconfig',
+					compilerOptions: { checkJs: true },
+					contentMappers: [
+						{
+							package: '@sveltejs/ts-content-mapper',
+							include: ['src/**/*']
+						}
+					]
+				});
+			}
+		)
+	);
+
+	test(
+		'skips when @sveltejs/ts-content-mapper is already configured directly or via local extends',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } }),
+				'tsconfig.base.json': JSON.stringify({
+					contentMappers: [{ package: '@sveltejs/ts-content-mapper' }]
+				}),
+				'tsconfig.json': JSON.stringify({
+					extends: './tsconfig.base.json',
+					compilerOptions: { strict: true }
+				})
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [tsconfigTask]);
+				expect([...modified]).toEqual([]);
+			}
+		)
+	);
+
+	test(
+		'appends to an existing contentMappers array without clobbering other mappers',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } }),
+				'tsconfig.json': JSON.stringify(
+					{
+						compilerOptions: { strict: true },
+						contentMappers: [{ package: 'other-content-mapper' }]
+					},
+					null,
+					'\t'
+				)
+			},
+			async (cwd) => {
+				await runTasks(cwd, [tsconfigTask]);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
+					compilerOptions: { strict: true },
+					contentMappers: [
+						{ package: 'other-content-mapper' },
+						{ package: '@sveltejs/ts-content-mapper', include: ['src/**/*'] }
+					]
+				});
+			}
+		)
+	);
+
+	test(
+		'updates tsconfig.app.json in a solution-style Vite tsconfig setup',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0', tsrs: '^7.1.0' } }),
+				'tsconfig.json': JSON.stringify(
+					{
+						files: [],
+						references: [{ path: './tsconfig.app.json' }, { path: './tsconfig.node.json' }]
+					},
+					null,
+					'\t'
+				),
+				'tsconfig.app.json': JSON.stringify(
+					{
+						compilerOptions: { strict: true },
+						include: ['src/**/*.ts', 'src/**/*.svelte']
+					},
+					null,
+					'\t'
+				),
+				'tsconfig.node.json': JSON.stringify(
+					{
+						compilerOptions: { strict: true },
+						include: ['vite.config.ts']
+					},
+					null,
+					'\t'
+				)
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [tsconfigTask]);
+				expect([...modified]).toEqual(['tsconfig.app.json']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.app.json'), 'utf8'))).toEqual({
+					compilerOptions: { strict: true },
+					include: ['src/**/*.ts', 'src/**/*.svelte'],
+					contentMappers: [
+						{
+							package: '@sveltejs/ts-content-mapper',
+							extensions: ['.svelte'],
+							include: ['src/**/*']
+						}
+					]
+				});
+			}
+		)
+	);
+
+	test(
+		'skips solution-style setup when tsconfig.app.json already has contentMappers',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } }),
+				'tsconfig.json': JSON.stringify({
+					files: [],
+					references: [{ path: './tsconfig.app.json' }]
+				}),
+				'tsconfig.app.json': JSON.stringify({
+					include: ['src/**/*.svelte'],
+					contentMappers: [{ package: '@sveltejs/ts-content-mapper' }]
+				})
+			},
+			async (cwd) => {
+				const modified = await runTasks(cwd, [tsconfigTask]);
+				expect([...modified]).toEqual([]);
+			}
+		)
+	);
+});
+
+describe('typescript-7 migration setup, collect, and partial runs', () => {
+	test('throws when neither svelte nor @sveltejs/kit is in package.json', () => {
 		expect(() =>
-			addTypesMigration.setup({
+			typescript7Migration.setup({
 				cwd: '.',
 				pkg: { name: 'app', version: '0.0.1' },
 				requires: () => {}
 			})
-		).toThrow('@sveltejs/kit');
+		).toThrow('svelte');
 	});
 
-	test('accepts @sveltejs/kit in devDependencies or dependencies', () => {
-		expect(() =>
-			addTypesMigration.setup({
-				cwd: '.',
-				pkg: { name: 'app', version: '0.0.1', devDependencies: { '@sveltejs/kit': '^2.0.0' } },
-				requires: () => {}
-			})
-		).not.toThrow();
-
-		expect(() =>
-			addTypesMigration.setup({
-				cwd: '.',
-				pkg: { name: 'app', version: '0.0.1', dependencies: { '@sveltejs/kit': '^3.0.0' } },
-				requires: () => {}
-			})
-		).not.toThrow();
+	test('requires svelte-5 when svelte is below version 5', () => {
+		const required: string[] = [];
+		typescript7Migration.setup({
+			cwd: '.',
+			pkg: { name: 'app', version: '0.0.1', devDependencies: { svelte: '^4.2.0' } },
+			requires: (id) => required.push(id)
+		});
+		expect(required).toEqual(['svelte-5']);
 	});
+
+	test('requires sveltekit-3 when @sveltejs/kit is below version 3', () => {
+		const required: string[] = [];
+		typescript7Migration.setup({
+			cwd: '.',
+			pkg: {
+				name: 'app',
+				version: '0.0.1',
+				devDependencies: { svelte: '^5.55.0', '@sveltejs/kit': '^2.20.0' }
+			},
+			requires: (id) => required.push(id)
+		});
+		expect(required).toEqual(['sveltekit-3']);
+
+		const requiredV3: string[] = [];
+		typescript7Migration.setup({
+			cwd: '.',
+			pkg: {
+				name: 'app',
+				version: '0.0.1',
+				devDependencies: { svelte: '^5.55.0', '@sveltejs/kit': '^3.0.0' }
+			},
+			requires: (id) => requiredV3.push(id)
+		});
+		expect(requiredV3).toEqual([]);
+	});
+
+	test(
+		'runs in non-SvelteKit projects without bumping SvelteKit or running add-types',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						devDependencies: {
+							svelte: '^5.55.0',
+							'svelte-check': '^4.7.0',
+							typescript: '^6.0.0'
+						}
+					},
+					null,
+					'\t'
+				),
+				'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true } }, null, '\t'),
+				'src/routes/+page.ts': `export function load(event) {\n\treturn { event };\n}\n`
+			},
+			async (cwd) => {
+				const tasks: TaskWithOptions[] = [];
+				await typescript7Migration.collect({
+					cwd,
+					tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
+				});
+				expect(tasks.map((t) => t.id)).toEqual(['package-json', 'tsconfig']);
+
+				const modified = await runTasks(cwd, tasks);
+				expect([...modified].sort()).toEqual(['package.json', 'tsconfig.json']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
+					devDependencies: {
+						'@sveltejs/ts-content-mapper': '^0.2.0',
+						svelte: '^5.60.0',
+						'svelte-check': '^4.8.0',
+						typescript: '^7.1.0'
+					}
+				});
+				expect(fs.readFileSync(path.join(cwd, 'src/routes/+page.ts'), 'utf8')).toBe(
+					`export function load(event) {\n\treturn { event };\n}\n`
+				);
+			}
+		)
+	);
+
+	test(
+		'runs cleanly when contentMappers is already configured and is idempotent on re-run',
+		withTempProject(
+			{
+				'package.json': JSON.stringify(
+					{
+						devDependencies: {
+							'@sveltejs/kit': '^3.2.0',
+							'@sveltejs/ts-content-mapper': '^0.2.0',
+							svelte: '^5.60.0',
+							'svelte-check': '^4.7.5',
+							typescript: '^6.0.3'
+						}
+					},
+					null,
+					'\t'
+				),
+				'tsconfig.json': JSON.stringify(
+					{
+						extends: '$app/tsconfig',
+						contentMappers: [{ package: '@sveltejs/ts-content-mapper', include: ['src/**/*'] }]
+					},
+					null,
+					'\t'
+				),
+				'src/routes/+page.ts': `export function load({ params }) {\n\treturn { slug: params.slug };\n}\n`
+			},
+			async (cwd) => {
+				const tasks: TaskWithOptions[] = [];
+				await typescript7Migration.collect({
+					cwd,
+					tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
+				});
+				expect(tasks.map((t) => t.id)).toEqual(['package-json', 'tsconfig', 'add-types']);
+
+				const firstRun = await runTasks(cwd, tasks);
+				expect([...firstRun].sort()).toEqual(['package.json', 'src/routes/+page.ts']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
+					devDependencies: {
+						'@sveltejs/kit': '^3.5.0',
+						'@sveltejs/ts-content-mapper': '^0.2.0',
+						svelte: '^5.60.0',
+						'svelte-check': '^4.8.0',
+						typescript: '^7.1.0'
+					}
+				});
+				expect(fs.readFileSync(path.join(cwd, 'src/routes/+page.ts'), 'utf8')).toContain(
+					`import type { PageLoadEvent } from './$types';`
+				);
+
+				// Re-running after migration is complete should modify nothing
+				const secondRun = await runTasks(cwd, tasks);
+				expect([...secondRun]).toEqual([]);
+			}
+		)
+	);
 });
