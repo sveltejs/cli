@@ -53,7 +53,7 @@ describe('cli', () => {
 			projectName: 'create-experimental',
 			args: [
 				'--add',
-				'sveltekit-adapter=adapter:cloudflare+cfTarget:workers',
+				'sveltekit-adapter=adapter:cloudflare',
 				'drizzle=database:sqlite+sqlite:libsql',
 				'better-auth=demo:password,github',
 				'experimental=features:remoteFunctions'
@@ -188,14 +188,6 @@ describe('cli', () => {
 				// Normalize sv version in README.md to avoid snapshot drift
 				if (relativeFile === 'README.md') {
 					generated = generated.replace(SV_VERSION_REGEX, 'sv@0.0.0');
-				}
-
-				// Normalize the cloudflare adapter's `compatibility_date` (set to today) to avoid daily drift
-				if (relativeFile === 'wrangler.jsonc') {
-					generated = generated.replace(
-						/"compatibility_date": "\d{4}-\d{2}-\d{2}"/,
-						'"compatibility_date": "2020-01-01"'
-					);
 				}
 
 				await expect(generated).toMatchFileSnapshot(
