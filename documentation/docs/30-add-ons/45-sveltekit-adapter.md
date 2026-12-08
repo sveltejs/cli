@@ -30,3 +30,11 @@ Which SvelteKit adapter to use:
 ```sh
 npx sv add sveltekit-adapter="adapter:node"
 ```
+
+### cloudflare target
+
+> [!NOTE] This option was removed in `sv` 2, as [`@sveltejs/adapter-cloudflare`](/docs/kit/adapter-cloudflare) only supports Cloudflare Workers. Use `adapter:cloudflare` instead.
+
+```sh
+npx sv add sveltekit-adapter="adapter:cloudflare"
+```
