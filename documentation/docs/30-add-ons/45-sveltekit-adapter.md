@@ -33,8 +33,10 @@ npx sv add sveltekit-adapter="adapter:node"
 
 ### cloudflare target
 
-> [!NOTE] This option was removed in `sv` 2, as [`@sveltejs/adapter-cloudflare`](/docs/kit/adapter-cloudflare) only supports Cloudflare Workers. Use `adapter:cloudflare` instead.
+> [!NOTE] This option was removed in `sv` 2, as [`@sveltejs/adapter-cloudflare`](/docs/kit/adapter-cloudflare) only supports Cloudflare Workers.
+
+Whether to deploy to Cloudflare Workers or Pages. Only available for `cloudflare` adapter.
 
 ```sh
-npx sv add sveltekit-adapter="adapter:cloudflare"
+npx sv add sveltekit-adapter="adapter:cloudflare+cfTarget:workers"
 ```
