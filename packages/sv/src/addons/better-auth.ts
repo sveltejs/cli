@@ -13,8 +13,10 @@ import {
 	coerceVersion,
 	defineDemoPage,
 	defineEnv,
-	fileExists,
-	isKit3
+	isKit3,
+	loadPackageJson,
+	pm,
+	sanitizeName
 } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions } from '../core/options.ts';
@@ -50,7 +52,7 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 		runsAfter(ADDON_IDS.tailwindcss);
 		runsAfter(ADDON_IDS.experimental);
 	},
-	run: ({ sv, cwd, language, options, directory, dependencyVersion, file }) => {
+	run: ({ sv, cwd, language, options, directory, dependencyVersion, file, packageManager }) => {
 		const kitRange = dependencyVersion('@sveltejs/kit');
 		const lib = resolveLibPrefix(kitRange);
 		const kit3 = isKit3(kitRange);
@@ -301,23 +303,69 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 			})
 		);
 
-		const wranglerExt = fileExists(cwd, 'wrangler.toml')
-			? 'toml'
-			: fileExists(cwd, 'wrangler.json')
-				? 'json'
-				: 'jsonc';
-		const addD1Binding = (data: Record<string, any>) => {
-			if (!d1) return false;
-			data.d1_databases ??= [];
-			const hasBinding = data.d1_databases.some((db: { binding?: string }) => db.binding === 'DB');
-			if (!hasBinding) data.d1_databases.push({ binding: 'DB' });
-		};
-		sv.file(
-			`wrangler.${wranglerExt}`,
-			wranglerExt === 'toml'
-				? transforms.toml(({ data }) => addD1Binding(data))
-				: transforms.json(({ data }) => addD1Binding(data))
-		);
+		if (d1) {
+			// cloudflare.config.ts imports from cf/config
+			sv.devDependency('cf', '^1.0.0-rc.9');
+			pm.allowBuilds({ sv, file, cwd, packageManager, packages: ['workerd'] });
+
+			sv.file('cloudflare.config.ts', (content) => {
+				if (!content.trim()) {
+					const name = sanitizeName(loadPackageJson(cwd).data.name ?? '', 'wrangler');
+					const compatibilityDate = new Date().toISOString().split('T')[0];
+					content = dedent`
+						import { defineConfig } from 'cf/config';
+
+						export default defineConfig({
+							worker: {
+								name: '${name}',
+								compatibilityDate: '${compatibilityDate}'
+							}
+						});
+					`;
+				}
+
+				return transforms.script(({ ast, js }) => {
+					const { value, isFallback } = js.exports.createDefault(ast, {
+						fallback: js.common.parseExpression('defineConfig({})')
+					});
+					if (isFallback) {
+						js.imports.addNamed(ast, { from: 'cf/config', imports: ['defineConfig'] });
+					}
+
+					let config: AstTypes.Expression = value;
+					if (config.type === 'TSSatisfiesExpression' || config.type === 'TSAsExpression') {
+						config = config.expression;
+					}
+					if (config.type === 'CallExpression') {
+						config = js.functions.getArgument(config, { index: 0, fallback: js.object.create({}) });
+					}
+
+					const worker =
+						config.type === 'ObjectExpression'
+							? js.object.property(config, { name: 'worker', fallback: js.object.create({}) })
+							: undefined;
+					const env =
+						worker?.type === 'ObjectExpression'
+							? js.object.property(worker, { name: 'env', fallback: js.object.create({}) })
+							: undefined;
+
+					if (env?.type !== 'ObjectExpression') {
+						log.warn(
+							`Could not add the ${color.env('DB')} D1 binding to ${color.path('cloudflare.config.ts')}. Please add it manually.`
+						);
+						return false;
+					}
+
+					if (js.object.findProperty(env, { name: 'DB' })) return false;
+
+					js.object.property(env, {
+						name: 'DB',
+						fallback: js.common.parseExpression('bindings.d1()')
+					});
+					js.imports.addNamed(ast, { from: 'cf/config', imports: ['bindings'] });
+				})(content);
+			});
+		}
 
 		sv.file(
 			`src/hooks.server.${language}`,

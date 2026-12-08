@@ -40,6 +40,10 @@ test.concurrent.for(testCases)('better-auth $kind.type $variant', (testCase, { .
 	expect(hooks).toContain('createAuth()');
 	expect(hooks).not.toContain('event.platform');
 
-	const wrangler = readFileSync(findFile(cwd, ['wrangler.jsonc', 'wrangler.json']), 'utf8');
-	expect(wrangler).toMatch(/"d1_databases":\s*\[\s*\{\s*"binding":\s*"DB"/);
+	const cloudflareConfig = readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8');
+	expect(cloudflareConfig).toMatch(/import \{[^}]*\bbindings\b[^}]*\} from ['"]cf\/config['"]/);
+	expect(cloudflareConfig).toMatch(/env:\s*\{\s*DB: bindings\.d1\(\)/);
+
+	const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+	expect(pkg.devDependencies).toHaveProperty('cf');
 });

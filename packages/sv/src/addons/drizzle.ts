@@ -7,7 +7,6 @@ import {
 	type TransformFn,
 	transforms,
 	resolveCommandArray,
-	fileExists,
 	createPrinter,
 	svelteConfig,
 	defineEnv,
@@ -542,7 +541,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 		);
 	},
 
-	nextSteps: ({ options, packageManager, cwd, dependencyVersion }) => {
+	nextSteps: ({ options, packageManager, dependencyVersion }) => {
 		const pm = (command: Parameters<typeof resolveCommandArray>[1], args: string[]) =>
 			color.command(resolveCommandArray(packageManager, command, args));
 		const steps: string[] = [];
@@ -558,9 +557,8 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 				`Add your ${color.env('CLOUDFLARE_ACCOUNT_ID')}, ${color.env('CLOUDFLARE_DATABASE_ID')}, and ${color.env('CLOUDFLARE_D1_TOKEN')} to ${color.path('.env')}`
 			);
 
-			const ext = fileExists(cwd, 'wrangler.toml') ? 'toml' : 'jsonc';
 			steps.push(
-				`Run ${pm('execute-local', ['wrangler', 'd1', 'create', '<DATABASE_NAME>'])} to generate a D1 database ID for your ${color.path(`wrangler.${ext}`)}`
+				`Run ${pm('execute', ['cf', 'd1', 'create', '<DATABASE_NAME>'])} to generate a D1 database ID for your ${color.path('cloudflare.config.ts')}`
 			);
 		}
 
