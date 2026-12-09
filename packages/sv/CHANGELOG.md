@@ -1,5 +1,15 @@
 # sv
 
+## 1.9.0
+
+### Minor Changes
+
+- feat(migrate): add `const` migration to turn `{@const x = y}` into `{const x = $derived(y)}` ([#1528](https://github.com/sveltejs/cli/pull/1528))
+
+### Patch Changes
+
+- feat(addons): add an optional display `name` to add-ons, defaulting to the `id` in title case, and show it in the `sv add` prompt ([#1502](https://github.com/sveltejs/cli/pull/1502))
+
 ## 1.8.0
 
 ### Minor Changes
