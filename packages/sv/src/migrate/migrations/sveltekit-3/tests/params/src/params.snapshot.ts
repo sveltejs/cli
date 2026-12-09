@@ -1,5 +1,6 @@
 import { defineParams } from '@sveltejs/kit/params';
-import { fruits } from './lib/fruits.js';
+import { fruits, type Fruit as AllowedFruit } from './lib/fruits.js';
+import { type Locale } from './lib/locale.js';
 
 const matchAnnotated = (param: string) => {
 	return (/^[a-z]+$/).test(param);
@@ -7,6 +8,10 @@ const matchAnnotated = (param: string) => {
 
 const allowed = new Set(fruits);
 const matchFruit = (param: string) => allowed.has(param);
+
+function matchFruit_locale(param: string): param is `${AllowedFruit}-${Locale}` {
+	return fruits.some((fruit) => param === `${fruit}-en`);
+}
 
 const matchHex = (param: string) => (/^[\da-f]+$/i).test(param);
 
@@ -26,6 +31,7 @@ const matchVeggie = (param: string) => !allowed2.has(param);
 export const params = defineParams({
 	annotated: (param) => (matchAnnotated(param) ? param : undefined),
 	fruit: (param) => (matchFruit(param) ? param : undefined),
+	fruit_locale: (param) => (matchFruit_locale(param) ? param : undefined),
 	hex: (param) => (matchHex(param) ? param : undefined),
 	integer: (param) => (matchInteger(param) ? param : undefined),
 	uuid_v4: (param) => (matchUuid_v4(param) ? param : undefined),
