@@ -3,6 +3,7 @@ import * as p from '@clack/prompts';
 import * as svUtils from '@sveltejs/sv-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchCommunityAddons, promptCommunityAddons } from '../community-addons.ts';
+import { getBlocklist } from '../npm-registry.ts';
 
 // ESM namespace exports can't be spied on
 vi.mock('@sveltejs/sv-utils', async (importOriginal) => {
@@ -15,19 +16,25 @@ vi.mock('@clack/prompts', async (importOriginal) => {
 	return { ...actual, autocompleteMultiselect: vi.fn(), isCancel: vi.fn(actual.isCancel) };
 });
 
+vi.mock('../npm-registry.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../npm-registry.ts')>();
+	return { ...actual, getBlocklist: vi.fn() };
+});
+
 const downloadJson = vi.mocked(svUtils.downloadJson);
+const blocklist = vi.mocked(getBlocklist);
 const autocomplete = vi.mocked(p.autocompleteMultiselect);
 afterEach(() => {
+	downloadJson.mockReset();
+	blocklist.mockReset();
 	autocomplete.mockReset();
 	vi.restoreAllMocks();
 });
 
 // the blocklist is fetched from GitHub, the search from the npm registry
 function mockRegistry(objects: unknown[], blocked: string[] = []) {
-	downloadJson.mockImplementation((url: string) => {
-		if (url.includes('blocklist.json')) return Promise.resolve({ npm_names: blocked });
-		return Promise.resolve({ objects });
-	});
+	blocklist.mockResolvedValue({ npm_names: blocked });
+	downloadJson.mockResolvedValue({ objects });
 }
 
 const list = [
