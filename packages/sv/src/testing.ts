@@ -216,11 +216,8 @@ export type PrepareServerReturn = {
 	close: () => Promise<void>;
 };
 
-// SvelteKit analyses routes in a worker thread that exits when done, so a project using
-// `@libsql/client` loads libsql's native addon only in that worker. On Windows this
-// intermittently crashes the build with 0xC0000005 once the worker has exited. Loading the
-// addon in the main thread as well avoids it.
-// https://github.com/tursodatabase/libsql-js/issues/249
+// on windows libsql crashes the build when only loaded in an exiting sveltekit worker
+// so load it in the main thread too, https://github.com/tursodatabase/libsql-js/issues/249
 function buildEnv(cwd: string): Record<string, string> | undefined {
 	if (process.platform !== 'win32') return;
 	const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
