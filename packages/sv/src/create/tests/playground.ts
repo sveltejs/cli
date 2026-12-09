@@ -147,6 +147,25 @@ test('detect dependencies from playground files', () => {
 	expect(Array.from(dependencies.keys()).length).toBe(3);
 });
 
+test('detect versioned scoped dependencies from playground files', () => {
+	const files = [
+		{
+			name: 'App.svelte',
+			content: `<script>
+				import { QueryClient } from '@tanstack/svelte-query@5.0.0';
+				import CircleAlert from '@lucide/svelte@0.500.0/icons/circle-alert';
+			</script>`
+		}
+	];
+
+	const dependencies = detectPlaygroundDependencies(files);
+
+	expect(Array.from(dependencies)).toEqual([
+		['@tanstack/svelte-query', '5.0.0'],
+		['@lucide/svelte', '0.500.0']
+	]);
+});
+
 test('download and convert playground e2e (svelte async)', async () => {
 	const directory = path.join(TEST_DIR, 'playground-e2e-svelte-async');
 	if (fs.existsSync(directory)) {
