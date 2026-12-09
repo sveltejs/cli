@@ -8,7 +8,7 @@ import { unpackTar } from 'modern-tar/fs';
 import * as v from 'valibot';
 import pkg from '../../package.json' with { type: 'json' };
 import * as common from './common.ts';
-import { PackageJSONSchema, type PackageJSON } from './common.ts';
+import { PackageJSON } from './common.ts';
 import type { AddonDefinition, AddonReference } from './config.ts';
 import { getBlocklist, isBlocklisted } from './npm-registry.ts';
 
@@ -22,7 +22,7 @@ const SV_UTILS = '@sveltejs/sv-utils';
 const SV_UTILS_VERSION: string = pkg.dependencies[SV_UTILS];
 
 function parsePackageJSON(value: unknown, specifier: string): PackageJSON {
-	const result = v.safeParse(PackageJSONSchema, value);
+	const result = v.safeParse(PackageJSON, value);
 	if (!result.success) {
 		throw new Error(
 			`Invalid add-on package specified: '${specifier}' has invalid package metadata`
