@@ -477,6 +477,12 @@ export function findDependencyCycle(
 	}
 }
 
+/** Splits `name:value` on the first `:`, so values like `https://...` keep their own. */
+function splitOption(option: string): [string, string] {
+	const index = option.indexOf(':');
+	return [option.slice(0, index), option.slice(index + 1)];
+}
+
 async function promptQuestionsForAddons(
 	addons: LoadedAddon[],
 	answers: AddonAnswers,
@@ -575,13 +581,11 @@ export async function promptAddonQuestions({
 		answers[addonId] ??= {};
 
 		const optionEntries = Object.entries(details.options);
-		const specifiedOptionsObject = Object.fromEntries(
-			specifiedOptions.map((option) => option.split(':', 2))
-		);
+		const specifiedOptionsObject = Object.fromEntries(specifiedOptions.map(splitOption));
 		// Only process CLI options if any were actually specified
 		if (specifiedOptions.length > 0) {
 			for (const option of specifiedOptions) {
-				const [optionId, optionValue] = option.split(':', 2);
+				const [optionId, optionValue] = splitOption(option);
 
 				// validates that the option exists
 				const optionEntry = optionEntries.find(([id, question]) => {
