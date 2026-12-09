@@ -1,5 +1,13 @@
 # sv
 
+## 1.9.1
+
+### Patch Changes
+
+- fix(create): keep the name and version of versioned scoped imports like `@scope/name@1.2.3` in `--from-playground` ([#1539](https://github.com/sveltejs/cli/pull/1539))
+
+- fix(create): tighten `--from-playground` dependency detection, packages that start with `svelte` like `svelte-check` or `svelte-preprocess` are no longer dropped ([#1541](https://github.com/sveltejs/cli/pull/1541))
+
 ## 1.9.0
 
 ### Minor Changes
