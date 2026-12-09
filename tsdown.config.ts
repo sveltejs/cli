@@ -49,6 +49,7 @@ const svDeps = {
 	onlyBundle: [
 		'@clack/core',
 		'@clack/prompts',
+		'@sveltejs/load-config',
 		'commander',
 		'duplexer',
 		'empathic',
