@@ -102,7 +102,6 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 		'$', // SvelteKit framework imports
 		'#', // subpath imports from the project itself
 		'node:', // Node.js built-in modules
-		'svelte', // Svelte core packages
 		'@sveltejs/' // All SvelteKit packages
 	];
 
@@ -122,7 +121,8 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 			.map((node) => node.source.value as string)
 			.filter((importPath) => !importPath.startsWith('./') && !importPath.startsWith('/'))
 			.filter((importPath) => !excludedPrefixes.some((prefix) => importPath.startsWith(prefix)))
-			.map(extractPackageInfo);
+			.map(extractPackageInfo)
+			.filter(({ pkgName }) => pkgName !== 'svelte');
 
 		imports.forEach(({ pkgName, version }) => packages.set(pkgName, version));
 	}
