@@ -27,6 +27,7 @@ export default defineConfig(
 			'**/.test-output/*',
 			'**/dist/*',
 			'**/dts-api-surface/**',
+			'packages/sv/src/core/vendor/*',
 			'packages/sv/src/create/playground/**/*',
 			'packages/sv/src/create/templates/**/*',
 			'packages/sv/src/cli/tests/snapshots/*',

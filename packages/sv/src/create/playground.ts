@@ -12,6 +12,7 @@ import {
 	Walker
 } from '@sveltejs/sv-utils';
 import { filePaths } from '../core/common.ts';
+import { parseNpmSpecifier } from '../core/npm-registry.ts';
 import { dist_dir } from './utils.ts';
 
 export function validatePlaygroundUrl(link: string): boolean {
@@ -95,17 +96,15 @@ async function decodeAndDecompressText(input: string) {
  * @returns A Map of packages with it's name as the key, and it's version as the value.
  */
 export function detectPlaygroundDependencies(files: PlaygroundData['files']): Map<string, string> {
-	const packages = new Map<string, string>();
-
-	// Prefixes for packages that should be excluded (built-in or framework packages)
-	const excludedPrefixes = [
+	const nonPackagePrefixes = [
+		'./', // relative imports
+		'/', // absolute imports
 		'$', // SvelteKit framework imports
 		'#', // subpath imports from the project itself
-		'node:', // Node.js built-in modules
-		'svelte', // Svelte core packages
-		'@sveltejs/' // All SvelteKit packages
+		'node:' // Node.js built-in modules
 	];
 
+	const packages = new Map<string, string>();
 	for (const file of files) {
 		let ast: AstTypes.Program | undefined;
 		if (file.name.endsWith('.svelte')) {
@@ -117,16 +116,15 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 		}
 		if (!ast) continue;
 
-		const imports = ast.body
-			.filter((node): node is AstTypes.ImportDeclaration => node.type === 'ImportDeclaration')
+		ast.body
+			.filter((node) => node.type === 'ImportDeclaration')
 			.map((node) => node.source.value as string)
-			.filter((importPath) => !importPath.startsWith('./') && !importPath.startsWith('/'))
-			.filter((importPath) => !excludedPrefixes.some((prefix) => importPath.startsWith(prefix)))
-			.map(extractPackageInfo);
-
-		imports.forEach(({ pkgName, version }) => packages.set(pkgName, version));
+			.filter((importPath) => !nonPackagePrefixes.some((prefix) => importPath.startsWith(prefix)))
+			.map(extractPackageInfo)
+			// Svelte related packages already come with the created project
+			.filter(({ pkgName }) => !pkgName.startsWith('@sveltejs/') && pkgName !== 'svelte')
+			.forEach(({ pkgName, version }) => packages.set(pkgName, version));
 	}
-
 	return packages;
 }
 
@@ -150,19 +148,9 @@ function extractPackageInfo(importPath: string): { pkgName: string; version: str
 		[pkgName] = importPath.split('/', 2);
 	}
 
-	const version = extractPackageVersion(pkgName);
-	// strips the package's version from the name, if present
-	if (version !== 'latest') pkgName = pkgName.replace(`@${version}`, '');
-	return { pkgName, version };
-}
-
-function extractPackageVersion(pkgName: string) {
-	let version = 'latest';
-	// e.g. `pkg-name@1.2.3` (starting from index 1 to ignore the first `@` in scoped packages)
-	if (pkgName.includes('@', 1)) {
-		[, version] = pkgName.split('@');
-	}
-	return version;
+	// e.g. `pkg-name@1.2.3` or `@scope/pkg-name@1.2.3`
+	const { packageName, tag } = parseNpmSpecifier(pkgName);
+	return { pkgName: packageName, version: tag };
 }
 
 export function setupPlaygroundProject(

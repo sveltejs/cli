@@ -18,7 +18,7 @@ type ImportBinding = {
 	imported: string;
 	/** the module-level identifier the import is bound to */
 	local: string;
-	typeOnly: boolean;
+	importKind: 'value' | 'type' | 'inline-type';
 };
 
 type ModuleContext = {
@@ -73,7 +73,7 @@ export default defineMigrationTask({
 			kind: 'named',
 			imported: 'defineParams',
 			local: 'defineParams',
-			typeOnly: false
+			importKind: 'value'
 		});
 
 		const matchers = matcherFiles.map((file) => migrateMatcher(cwd, file, target, context));
@@ -202,7 +202,6 @@ function migrateMatcher(
 	// register the imports at module scope, renaming locals that collide with previous matchers
 	const renames = new Map<string, string>();
 	for (const { declaration, source } of importDeclarations) {
-		const typeOnly = declaration.importKind === 'type';
 		for (const specifier of declaration.specifiers) {
 			const local = specifier.local.name;
 			const finalLocal = registerImport(context, {
@@ -222,7 +221,10 @@ function migrateMatcher(
 								? specifier.imported.name
 								: String((specifier.imported as AstTypes.Literal).value),
 				local,
-				typeOnly
+				importKind:
+					specifier.type === 'ImportSpecifier' && specifier.importKind === 'type'
+						? 'inline-type'
+						: declaration.importKind
 			});
 			if (finalLocal !== local) renames.set(local, finalLocal);
 		}
@@ -282,8 +284,9 @@ function registerImport(context: ModuleContext, binding: ImportBinding): string 
 	const key = `${binding.kind}:${binding.imported}:${binding.source}`;
 	const existing = context.imports.get(key);
 	if (existing) {
-		// a type-only import can piggyback on a value import, but not the other way around
-		existing.typeOnly &&= binding.typeOnly;
+		if (existing.importKind === 'type' || binding.importKind === 'value') {
+			existing.importKind = binding.importKind;
+		}
 		return existing.local;
 	}
 
@@ -318,7 +321,7 @@ function generateImportCode(context: ModuleContext): string[] {
 		if (namedBindings.length > 0 || (defaultBinding && !defaultEmitted)) {
 			const typeOnly =
 				namedBindings.length > 0 &&
-				namedBindings.every((binding) => binding.typeOnly) &&
+				namedBindings.every((binding) => binding.importKind === 'type') &&
 				(!defaultBinding || defaultEmitted);
 			const specifiers = namedBindings
 				.map((binding) => {
@@ -327,7 +330,7 @@ function generateImportCode(context: ModuleContext): string[] {
 						: quoteString(binding.imported);
 					const specifier =
 						imported === binding.local ? binding.local : `${imported} as ${binding.local}`;
-					return !typeOnly && binding.typeOnly ? `type ${specifier}` : specifier;
+					return !typeOnly && binding.importKind !== 'value' ? `type ${specifier}` : specifier;
 				})
 				.join(', ');
 

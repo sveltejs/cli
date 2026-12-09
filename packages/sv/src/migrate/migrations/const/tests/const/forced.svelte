@@ -1,0 +1,8 @@
+<script>
+	import { boxes } from './boxes.js';
+</script>
+
+{#each boxes as box}
+	{@const area = box.width * box.height}
+	<p>{area}</p>
+{/each}

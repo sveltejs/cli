@@ -413,3 +413,18 @@ export async function runAndValidateVerifications(verifications: Verification[])
 export function isNodeError(err: unknown): err is Error & NodeJS.ErrnoException {
 	return err instanceof Error;
 }
+
+// strips the C0/C1 control characters that are not part of an escape sequence
+// (lone BEL, DEL, NEL, ...). `\n`/`\t`/`\r` are included, so only use this for
+// single-line output such as prompt hints.
+const REGEX_CONTROL_CHARS = /[\x00-\x1f\x7f\x80-\x9f]/g; // eslint-disable-line no-control-regex -- intentionally matches control characters to strip them
+
+/** Removes C0/C1 control characters that are not part of an escape sequence. */
+export function stripControlChars(string: string): string {
+	return string.replaceAll(REGEX_CONTROL_CHARS, '');
+}
+
+/** Windows requires admin privileges or Developer Mode to create symlinks. */
+export function isSymlinkPermissionError(err: unknown): boolean {
+	return isNodeError(err) && (err.code === 'EPERM' || err.code === 'EACCES');
+}

@@ -25,6 +25,9 @@ import { defineAddon, defineAddonOptions } from 'sv';
 export default defineAddon({
 	id: 'addon-name',
 
+	// optional, shown in prompts and tools that list add-ons (defaults to the `id` in title case)
+	name: 'Cool Addon Name',
+
 	shortDescription: 'a better description of what your addon does ;)',
 
 	options: defineAddonOptions()
@@ -213,6 +216,10 @@ Your add-on must have `sv` as a peer dependency. Any `dependencies` declared wil
 	"keywords": ["sv-add", "svelte", "sveltekit"]
 }
 ```
+
+### Get listed in the CLI
+
+`sv add` and `sv create` let users pick community add-ons from a searchable list, sorted by weekly downloads. Your add-on is listed when it has the `sv-add` keyword, is not deprecated, and has an `sv` peer dependency whose lowest version has the same major as the user's `sv` (`^0.13.0 || ^1.0.0` counts as `0`). The CLI fetches the list from npm at runtime, so a new add-on can appear once npm's search index includes it, without waiting for an `sv` release.
 
 ### Package names
 

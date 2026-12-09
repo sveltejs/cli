@@ -10,6 +10,11 @@ import * as v from 'valibot';
 import { officialAddons as _officialAddons, getAddonDetails } from '../addons/index.ts';
 import * as common from '../core/common.ts';
 import {
+	fetchCommunityAddons,
+	promptCommunityAddons,
+	type CommunityAddon
+} from '../core/community-addons.ts';
+import {
 	type AddonAnswers,
 	type AddonDefinition,
 	type AddonInput,
@@ -24,6 +29,7 @@ import {
 import { applyAddons, orderAddons, setupAddons, withOptionDefaults } from '../core/engine.ts';
 import { downloadPackage, getPackageJSON } from '../core/fetch-packages.ts';
 import { formatFiles } from '../core/formatFiles.ts';
+import { npmPackageUrl, parseNpmSpecifier, registryPackageUrl } from '../core/npm-registry.ts';
 import type { Question } from '../core/options.ts';
 import {
 	AGENT_NAMES,
@@ -39,6 +45,8 @@ import { verifyCleanWorkingDirectory, verifyUnsupportedAddons } from '../core/ve
 import { createWorkspace, type Workspace } from '../core/workspace.ts';
 
 const officialAddons = Object.values(_officialAddons);
+// picker value that opens the community add-ons prompt
+const COMMUNITY = 'community';
 const addonOptions = getAddonOptionFlags();
 
 const OptionsSchema = v.pipe(
@@ -190,33 +198,15 @@ export function classifyAddons(inputs: AddonInput[], cwd: string): AddonReferenc
 				source
 			});
 		} else {
-			// npm package - normalize and extract name/tag
-			const normalized = input.specifier.startsWith('@')
-				? input.specifier.includes('/')
-					? input.specifier
-					: input.specifier + '/sv'
-				: input.specifier;
-
-			// Split name and tag: @scope/name@version or name@version
-			let packageName: string;
-			let tag: string;
-			if (normalized.startsWith('@')) {
-				// Scoped: @scope/name or @scope/name@version
-				const slashIndex = normalized.indexOf('/');
-				const afterSlash = normalized.slice(slashIndex + 1);
-				const [name, version = 'latest'] = afterSlash.split('@');
-				packageName = normalized.slice(0, slashIndex + 1) + name;
-				tag = version;
-			} else {
-				// Unscoped: name or name@version
-				const [name, version = 'latest'] = normalized.split('@');
-				packageName = name;
-				tag = version;
-			}
-
-			const npmUrl = `https://www.npmjs.com/package/${packageName}`;
-			const registryUrl = `https://registry.npmjs.org/${packageName}/${tag}`;
-			const source: AddonSource = { kind: 'npm', packageName, tag, npmUrl, registryUrl };
+			// npm package
+			const { packageName, tag } = parseNpmSpecifier(input.specifier);
+			const source: AddonSource = {
+				kind: 'npm',
+				packageName,
+				tag,
+				npmUrl: npmPackageUrl(packageName),
+				registryUrl: registryPackageUrl(packageName, tag)
+			};
 			seen.set(input.specifier, {
 				specifier: input.specifier,
 				options: input.options,
@@ -364,6 +354,27 @@ export async function resolveNonOfficialAddons(
 	return selectedAddons;
 }
 
+/**
+ * Fetches the community add-on list for the picker. A failure (e.g. being offline)
+ * only skips the picker, since add-ons can still be installed by name.
+ */
+async function fetchCommunityList(): Promise<CommunityAddon[]> {
+	const { start, stop } = p.spinner();
+	start('Fetching community add-ons');
+	try {
+		const list = await fetchCommunityAddons();
+		stop('Fetched community add-ons');
+		return list;
+	} catch (err) {
+		stop('Failed to fetch community add-ons');
+		p.log.info(
+			`Community add-ons could not be listed: ${err instanceof Error ? err.message : 'Unknown error'}\n` +
+				`They can still be installed by name, e.g. ${color.command('sv add <add-on>')}.`
+		);
+		return [];
+	}
+}
+
 /** Merges the parents' `dependsOn` preferred options; values they disagree on are left for the user. */
 export function resolvePreferredOptions(
 	dependency: AddonDefinition,
@@ -474,7 +485,7 @@ async function promptQuestionsForAddons(
 	for (const loaded of addons) {
 		const addon = loaded.addon;
 		const addonId = addon.id;
-		const questionPrefix = withPrefix ? `${addonId}: ` : '';
+		const questionPrefix = withPrefix ? `${addon.name ?? addonId}: ` : '';
 
 		answers[addonId] ??= {};
 		const values = answers[addonId];
@@ -681,14 +692,20 @@ export async function promptAddonQuestions({
 		// For the prompt, we only show official addons
 		const officialLoaded = officialAddons.map((a) => createLoadedAddon(a));
 		const results = await setupAddons(officialLoaded, workspace);
-		const addonOptions = officialAddons
+		const addonOptions: Array<{ value: string; label: string; hint: string }> = officialAddons
 			// only display supported addons relative to the current environment
 			.filter(({ id, hidden }) => results[id].unsupported.length === 0 && !hidden)
-			.map(({ id, homepage, shortDescription }) => ({
-				label: id,
+			.map(({ id, name, homepage, shortDescription }) => ({
+				label: name ?? id,
 				value: id,
 				hint: `${shortDescription} - ${homepage}`
 			}));
+
+		addonOptions.push({
+			value: COMMUNITY,
+			label: '[community]',
+			hint: 'not reviewed by Svelte maintainers'
+		});
 
 		const selected = await p.multiselect({
 			message: `What would you like to add to your project? ${color.dim('(use arrow keys / space bar)')}`,
@@ -701,8 +718,31 @@ export async function promptAddonQuestions({
 		}
 
 		for (const id of selected) {
+			if (id === COMMUNITY) continue;
 			addons.push(createLoadedAddon(getAddonDetails(id)));
 			answers[id] = {};
+		}
+
+		if (selected.includes(COMMUNITY)) {
+			const community = await fetchCommunityList();
+			if (community.length > 0) {
+				const inputs = await promptCommunityAddons(community);
+				if (inputs.length > 0) {
+					const picked = await resolveAddons(
+						classifyAddons(inputs, options.cwd),
+						options.downloadCheck
+					);
+					for (const { addon } of picked) answers[addon.id] = {};
+					// picked roots skip the dependency-only check further down
+					await common.runAndValidateVerifications(
+						verifyUnsupportedAddons(
+							picked.map((a) => a.addon),
+							await setupAddons(picked, workspace, answers)
+						)
+					);
+					addons.push(...picked);
+				}
+			}
 		}
 	}
 
