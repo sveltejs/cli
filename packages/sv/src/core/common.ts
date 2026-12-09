@@ -28,6 +28,15 @@ export const PackageJSONSchema = v.looseObject({
 });
 export type PackageJSON = v.InferOutput<typeof PackageJSONSchema>;
 
+/** Returns a copy of `obj` with keys sorted alphabetically */
+export function sort_record<T>(obj: Record<string, T>): Record<string, T> {
+	return Object.fromEntries(
+		Object.keys(obj)
+			.sort()
+			.map((key) => [key, obj[key]])
+	);
+}
+
 export const cliOptions = {
 	cwd: new Option('-C, --cwd <path>', 'path to working directory'),
 	noGitCheck: new Option('--no-git-check', 'even if some files are dirty, no prompt will be shown'),

@@ -11,7 +11,7 @@ import {
 	downloadJson,
 	Walker
 } from '@sveltejs/sv-utils';
-import { filePaths } from '../core/common.ts';
+import { sort_record, filePaths } from '../core/common.ts';
 import { parseImportPath } from '../core/npm-registry.ts';
 import { dist_dir } from './utils.ts';
 
@@ -257,5 +257,13 @@ export function setupPlaygroundProject(
 	if (experimentalAsyncNeeded) addExperimentalAsync();
 
 	// only update the package.json if we made any changes
-	if (updatePackageJson) fs.writeFileSync(pkgPath, pkgJson.generateCode(), 'utf-8');
+	if (updatePackageJson) {
+		if (pkgJson.data.dependencies) {
+			pkgJson.data.dependencies = sort_record(pkgJson.data.dependencies);
+		}
+		if (pkgJson.data.devDependencies) {
+			pkgJson.data.devDependencies = sort_record(pkgJson.data.devDependencies);
+		}
+		fs.writeFileSync(pkgPath, pkgJson.generateCode(), 'utf-8');
+	}
 }

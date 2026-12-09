@@ -14,7 +14,7 @@ import {
 	minimizeDiff
 } from '@sveltejs/sv-utils';
 import { exec } from 'tinyexec';
-import { filePaths } from './common.ts';
+import { sort_record, filePaths } from './common.ts';
 import {
 	createLoadedAddon,
 	getErrorHint,
@@ -30,14 +30,6 @@ import {
 import { TESTING } from './env.ts';
 import type { Question } from './options.ts';
 import { createWorkspace, type Workspace } from './workspace.ts';
-
-function alphabetizeRecord(obj: Record<string, string>) {
-	const ordered: Record<string, string> = {};
-	for (const [key, value] of Object.entries(obj).sort(([a], [b]) => a.localeCompare(b))) {
-		ordered[key] = value;
-	}
-	return ordered;
-}
 
 function updatePackages(
 	dependencies: Array<{ pkg: string; version: string; dev: boolean }>,
@@ -66,8 +58,8 @@ function updatePackages(
 
 			if (!installNeeded) return false; // do not edit the file if no changes were made
 
-			if (data.dependencies) data.dependencies = alphabetizeRecord(data.dependencies);
-			if (data.devDependencies) data.devDependencies = alphabetizeRecord(data.devDependencies);
+			if (data.dependencies) data.dependencies = sort_record(data.dependencies);
+			if (data.devDependencies) data.devDependencies = sort_record(data.devDependencies);
 		})
 	);
 
