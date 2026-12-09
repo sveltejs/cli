@@ -13,6 +13,7 @@ const { test, testCases } = setupTest(
 			{
 				type: 'd1',
 				options: {
+					'sveltekit-adapter': { adapter: 'cloudflare' },
 					drizzle: { database: 'd1' },
 					'better-auth': { demo: ['password'] }
 				}
