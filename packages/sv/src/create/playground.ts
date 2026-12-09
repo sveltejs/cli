@@ -12,7 +12,7 @@ import {
 	Walker
 } from '@sveltejs/sv-utils';
 import { filePaths } from '../core/common.ts';
-import { parseNpmSpecifier } from '../core/npm-registry.ts';
+import { parseImportPath } from '../core/npm-registry.ts';
 import { dist_dir } from './utils.ts';
 
 export function validatePlaygroundUrl(link: string): boolean {
@@ -123,37 +123,12 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 			.map((node) => node.source.value as string)
 			.filter((importPath) => !importPath.startsWith('./') && !importPath.startsWith('/'))
 			.filter((importPath) => !excludedPrefixes.some((prefix) => importPath.startsWith(prefix)))
-			.map(extractPackageInfo);
+			.map(parseImportPath);
 
-		imports.forEach(({ pkgName, version }) => packages.set(pkgName, version));
+		imports.forEach(({ packageName, tag }) => packages.set(packageName, tag));
 	}
 
 	return packages;
-}
-
-/**
- * Extracts a package's name and it's versions from a provided import path.
- *
- * Handles imports with or without subpaths (e.g. `pkg-name/subpath`, `@org/pkg-name/subpath`)
- * as well as specified versions (e.g. pkg-name@1.2.3).
- */
-function extractPackageInfo(importPath: string): { pkgName: string; version: string } {
-	let pkgName = '';
-
-	// handle scoped deps
-	if (importPath.startsWith('@')) {
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		const [org, pkg, _subpath] = importPath.split('/', 3);
-		pkgName = `${org}/${pkg}`;
-	}
-
-	if (!pkgName) {
-		[pkgName] = importPath.split('/', 2);
-	}
-
-	// e.g. `pkg-name@1.2.3` or `@scope/pkg-name@1.2.3`
-	const { packageName, tag } = parseNpmSpecifier(pkgName);
-	return { pkgName: packageName, version: tag };
 }
 
 export function setupPlaygroundProject(

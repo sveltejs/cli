@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { npmPackageUrl, parseNpmSpecifier, registryPackageUrl } from '../npm-registry.ts';
+import {
+	npmPackageUrl,
+	parseImportPath,
+	parseNpmSpecifier,
+	registryPackageUrl
+} from '../npm-registry.ts';
 
 describe('parseNpmSpecifier', () => {
 	it.each([
@@ -12,6 +17,20 @@ describe('parseNpmSpecifier', () => {
 		['@scope/name@1.2.3', '@scope/name', '1.2.3']
 	])('parses %s', (specifier, packageName, tag) => {
 		expect(parseNpmSpecifier(specifier)).toEqual({ packageName, tag });
+	});
+});
+
+describe('parseImportPath', () => {
+	it.each([
+		// [importPath, packageName, tag]
+		['name', 'name', 'latest'],
+		['name/subpath', 'name', 'latest'],
+		['name@1.2.3/subpath', 'name', '1.2.3'],
+		['@scope/name', '@scope/name', 'latest'],
+		['@scope/name/subpath', '@scope/name', 'latest'],
+		['@scope/name@1.2.3/subpath', '@scope/name', '1.2.3']
+	])('parses %s', (importPath, packageName, tag) => {
+		expect(parseImportPath(importPath)).toEqual({ packageName, tag });
 	});
 });
 
