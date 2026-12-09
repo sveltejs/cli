@@ -1,0 +1,28 @@
+name: libsql flake (temporary)
+on:
+  push:
+    branches: [teemingc/windows-libsql-flake-measure]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+      - run: pnpm exec playwright install chromium
+      - run: pnpm build
+      - run: pnpm runtime set node 22.18 -g
+      - name: generate libsql projects (runs the tests once, with the fix)
+        run: pnpm vitest run --project=addons drizzle/test.ts better-auth/test.ts
+      - name: measure
+        if: always()
+        run: node .github/flake/measure.mjs
+        env:
+          ROUNDS: 15
