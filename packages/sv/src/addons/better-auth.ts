@@ -384,7 +384,10 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 
 				let d1HandleSetup = '';
 				if (d1FromWorkers) {
+					// cloudflare:workers env is not available while prerendering
 					d1HandleSetup = dedent`
+					if (building) return resolve(event);
+
 					event.locals.auth = createAuth();
 					const { auth } = event.locals;\n`;
 				} else if (d1) {

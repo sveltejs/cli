@@ -37,7 +37,7 @@ test.concurrent.for(testCases)('better-auth $kind.type $variant', (testCase, { .
 
 	const hooks = readFileSync(findFile(cwd, ['src/hooks.server.ts', 'src/hooks.server.js']), 'utf8');
 	expect(hooks).not.toContain('cloudflare:workers');
-	expect(hooks).toContain('createAuth()');
+	expect(hooks).toMatch(/if \(building\) return resolve\(event\);[\s\S]*createAuth\(\)/);
 	expect(hooks).not.toContain('event.platform');
 
 	const cloudflareConfig = readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8');
