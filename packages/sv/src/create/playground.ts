@@ -12,6 +12,7 @@ import {
 	Walker
 } from '@sveltejs/sv-utils';
 import { filePaths } from '../core/common.ts';
+import { parseNpmSpecifier } from '../core/npm-registry.ts';
 import { dist_dir } from './utils.ts';
 
 export function validatePlaygroundUrl(link: string): boolean {
@@ -150,20 +151,9 @@ function extractPackageInfo(importPath: string): { pkgName: string; version: str
 		[pkgName] = importPath.split('/', 2);
 	}
 
-	const version = extractPackageVersion(pkgName);
-	// strips the package's version from the name, if present
-	if (version !== 'latest') pkgName = pkgName.replace(`@${version}`, '');
-	return { pkgName, version };
-}
-
-function extractPackageVersion(pkgName: string) {
-	let version = 'latest';
-	// e.g. `pkg-name@1.2.3` (starting from index 1 to ignore the first `@` in scoped packages)
-	const versionIndex = pkgName.indexOf('@', 1);
-	if (versionIndex !== -1) {
-		version = pkgName.slice(versionIndex + 1);
-	}
-	return version;
+	// e.g. `pkg-name@1.2.3` or `@scope/pkg-name@1.2.3`
+	const { packageName, tag } = parseNpmSpecifier(pkgName);
+	return { pkgName: packageName, version: tag };
 }
 
 export function setupPlaygroundProject(
