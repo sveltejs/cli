@@ -207,7 +207,7 @@ export function setupPlaygroundProject(
 	const pkgSource = fs.readFileSync(pkgPath, 'utf-8');
 	const pkgJson = parse.json(pkgSource);
 	let updatePackageJson = false;
-	if (installDependencies && dependencies.size >= 0) {
+	if (installDependencies && dependencies.size > 0) {
 		updatePackageJson = true;
 		pkgJson.data.dependencies ??= {};
 		for (const [dep, version] of dependencies) {
