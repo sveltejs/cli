@@ -110,6 +110,9 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 		sv.file('.env', generateEnv(demoGithub, false));
 		sv.file('.env.example', generateEnv(demoGithub, true));
 
+		const envNames = ['ORIGIN', 'BETTER_AUTH_SECRET'];
+		if (demoGithub) envNames.push('GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET');
+
 		const env = defineEnv({ sv, cwd, dependencyVersion });
 		env.define({
 			name: 'ORIGIN',
@@ -303,7 +306,14 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 			})
 		);
 
-		if (d1) {
+		const cloudflareBindings: Record<string, string> = {};
+		if (d1) cloudflareBindings.DB = 'bindings.d1()';
+		if (d1 || dependencyVersion('@sveltejs/adapter-cloudflare')) {
+			// the worker only receives env values declared in cloudflare.config.ts
+			for (const name of envNames) cloudflareBindings[name] = 'bindings.secret()';
+		}
+
+		if (Object.keys(cloudflareBindings).length > 0) {
 			// cloudflare.config.ts imports from cf/config
 			sv.devDependency('cf', '^1.0.0');
 			pm.allowBuilds({ sv, file, cwd, packageManager, packages: ['workerd'] });
@@ -350,18 +360,21 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 							: undefined;
 
 					if (env?.type !== 'ObjectExpression') {
+						const names = Object.keys(cloudflareBindings).map((name) => color.env(name));
 						log.warn(
-							`Could not add the ${color.env('DB')} D1 binding to ${color.path('cloudflare.config.ts')}. Please add it manually.`
+							`Could not add the ${names.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
 						);
 						return false;
 					}
 
-					if (js.object.findProperty(env, { name: 'DB' })) return false;
+					const missing = Object.entries(cloudflareBindings).filter(
+						([name]) => !js.object.findProperty(env, { name })
+					);
+					if (missing.length === 0) return false;
 
-					js.object.property(env, {
-						name: 'DB',
-						fallback: js.common.parseExpression('bindings.d1()')
-					});
+					for (const [name, binding] of missing) {
+						js.object.property(env, { name, fallback: js.common.parseExpression(binding) });
+					}
 					js.imports.addNamed(ast, { from: 'cf/config', imports: ['bindings'] });
 				})(content);
 			});

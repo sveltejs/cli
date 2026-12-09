@@ -190,6 +190,14 @@ describe('cli', () => {
 					generated = generated.replace(SV_VERSION_REGEX, 'sv@0.0.0');
 				}
 
+				// Normalize the cloudflare `compatibilityDate` (set to today) to avoid daily drift
+				if (relativeFile === 'cloudflare.config.ts') {
+					generated = generated.replace(
+						/compatibilityDate: '\d{4}-\d{2}-\d{2}'/,
+						"compatibilityDate: '2020-01-01'"
+					);
+				}
+
 				await expect(generated).toMatchFileSnapshot(
 					path.resolve(snapPath, relativeFile),
 					`file "${relativeFile}" does not match snapshot`
