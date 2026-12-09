@@ -159,8 +159,9 @@ function extractPackageInfo(importPath: string): { pkgName: string; version: str
 function extractPackageVersion(pkgName: string) {
 	let version = 'latest';
 	// e.g. `pkg-name@1.2.3` (starting from index 1 to ignore the first `@` in scoped packages)
-	if (pkgName.includes('@', 1)) {
-		[, version] = pkgName.split('@');
+	const versionIndex = pkgName.indexOf('@', 1);
+	if (versionIndex !== -1) {
+		version = pkgName.slice(versionIndex + 1);
 	}
 	return version;
 }
