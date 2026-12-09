@@ -97,12 +97,12 @@ async function decodeAndDecompressText(input: string) {
 export function detectPlaygroundDependencies(files: PlaygroundData['files']): Map<string, string> {
 	const packages = new Map<string, string>();
 
-	// Prefixes for packages that should be excluded (built-in or framework packages)
-	const excludedPrefixes = [
+	const nonPackagePrefixes = [
+		'./', // relative imports
+		'/', // absolute imports
 		'$', // SvelteKit framework imports
 		'#', // subpath imports from the project itself
-		'node:', // Node.js built-in modules
-		'@sveltejs/' // All SvelteKit packages
+		'node:' // Node.js built-in modules
 	];
 
 	for (const file of files) {
@@ -119,10 +119,10 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 		const imports = ast.body
 			.filter((node): node is AstTypes.ImportDeclaration => node.type === 'ImportDeclaration')
 			.map((node) => node.source.value as string)
-			.filter((importPath) => !importPath.startsWith('./') && !importPath.startsWith('/'))
-			.filter((importPath) => !excludedPrefixes.some((prefix) => importPath.startsWith(prefix)))
+			.filter((importPath) => !nonPackagePrefixes.some((prefix) => importPath.startsWith(prefix)))
 			.map(extractPackageInfo)
-			.filter(({ pkgName }) => pkgName !== 'svelte');
+			// Svelte related packages already come with the created project
+			.filter(({ pkgName }) => !pkgName.startsWith('@sveltejs/') && pkgName !== 'svelte');
 
 		imports.forEach(({ pkgName, version }) => packages.set(pkgName, version));
 	}
