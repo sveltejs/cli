@@ -805,7 +805,7 @@ async function runTasks(cwd: string, tasks: Array<{ run: (opts: any) => Promise<
 		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
 		const { sv, finalize } = prepareSvApi(workspace);
 		await task.run({ sv, ...workspace });
-		for (const file of finalize().modifiedFiles) allModified.add(file);
+		for (const file of finalize().modifiedFiles) allModified.add(file.replaceAll('\\', '/'));
 	}
 	return allModified;
 }
