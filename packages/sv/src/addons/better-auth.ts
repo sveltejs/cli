@@ -305,7 +305,7 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 
 		if (d1) {
 			// cloudflare.config.ts imports from cf/config
-			sv.devDependency('cf', '^1.0.0-rc.9');
+			sv.devDependency('cf', '^1.0.0');
 			pm.allowBuilds({ sv, file, cwd, packageManager, packages: ['workerd'] });
 
 			sv.file('cloudflare.config.ts', (content) => {
