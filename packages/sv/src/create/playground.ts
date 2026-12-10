@@ -96,17 +96,15 @@ async function decodeAndDecompressText(input: string) {
  * @returns A Map of packages with it's name as the key, and it's version as the value.
  */
 export function detectPlaygroundDependencies(files: PlaygroundData['files']): Map<string, string> {
-	const packages = new Map<string, string>();
-
-	// Prefixes for packages that should be excluded (built-in or framework packages)
-	const excludedPrefixes = [
+	const nonPackagePrefixes = [
+		'./', // relative imports
+		'/', // absolute imports
 		'$', // SvelteKit framework imports
 		'#', // subpath imports from the project itself
-		'node:', // Node.js built-in modules
-		'svelte', // Svelte core packages
-		'@sveltejs/' // All SvelteKit packages
+		'node:' // Node.js built-in modules
 	];
 
+	const packages = new Map<string, string>();
 	for (const file of files) {
 		let ast: AstTypes.Program | undefined;
 		if (file.name.endsWith('.svelte')) {
@@ -118,16 +116,18 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 		}
 		if (!ast) continue;
 
-		const imports = ast.body
-			.filter((node): node is AstTypes.ImportDeclaration => node.type === 'ImportDeclaration')
+		ast.body
+			.filter((node) => node.type === 'ImportDeclaration')
 			.map((node) => node.source.value as string)
-			.filter((importPath) => !importPath.startsWith('./') && !importPath.startsWith('/'))
-			.filter((importPath) => !excludedPrefixes.some((prefix) => importPath.startsWith(prefix)))
-			.map(parseImportPath);
-
-		imports.forEach(({ packageName, tag }) => packages.set(packageName, tag));
+			.filter((importPath) => !nonPackagePrefixes.some((prefix) => importPath.startsWith(prefix)))
+			.map(parseImportPath)
+			// Svelte related packages already come with the created project
+			.filter(
+				({ packageName }) =>
+					!packageName.startsWith('@sveltejs/') && packageName !== 'svelte'
+			)
+			.forEach(({ packageName, tag }) => packages.set(packageName, tag));
 	}
-
 	return packages;
 }
 
