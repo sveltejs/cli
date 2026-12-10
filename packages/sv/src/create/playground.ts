@@ -123,8 +123,7 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 			.map(parseImportPath)
 			// Svelte related packages already come with the created project
 			.filter(
-				({ packageName }) =>
-					!packageName.startsWith('@sveltejs/') && packageName !== 'svelte'
+				({ packageName }) => !packageName.startsWith('@sveltejs/') && packageName !== 'svelte'
 			)
 			.forEach(({ packageName, tag }) => packages.set(packageName, tag));
 	}
