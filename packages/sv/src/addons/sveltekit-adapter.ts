@@ -42,7 +42,7 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 	setup: ({ isKit, unsupported }) => {
 		if (!isKit) unsupported('Requires SvelteKit');
 	},
-	run: ({ sv, options, packageManager, file, cwd, language, dependencyVersion }) => {
+	run: ({ sv, options, packageManager, file, cwd, language, directory }) => {
 		const adapter = adapters.find((a) => a.id === options.adapter)!;
 
 		sv.devDependency(adapter.package, adapter.version);
@@ -93,6 +93,27 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 			);
 		});
 
+		if (options.adapter === 'static') {
+			const layoutFile =
+				['+layout.ts', '+layout.js']
+					.map((name) => `${directory.kitRoutes}/${name}`)
+					.find((file) => fileExists(cwd, file)) ?? `${directory.kitRoutes}/+layout.${language}`;
+
+			sv.file(
+				layoutFile,
+				transforms.script(({ ast, js }) => {
+					js.exports.createNamed(ast, {
+						name: 'prerender',
+						fallback: js.variables.declaration(ast, {
+							kind: 'const',
+							name: 'prerender',
+							value: { type: 'Literal', value: true }
+						})
+					});
+				})
+			);
+		}
+
 		// removes the previously installed adapter
 		sv.file(
 			file.package,
@@ -125,11 +146,19 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 			});
 		}
 	},
-	nextSteps({ options, packageManager }) {
+	nextSteps({ options, packageManager, cwd, directory }) {
 		const steps: string[] = [];
 		if (options.adapter === 'cloudflare') {
 			steps.push(
-				`Run ${color.command(resolveCommandArray(packageManager, 'execute', ['cf', 'deploy']))} to deploy to ${color.addon('cloudflare')}`
+				`Run ${color.command(resolveCommandArray(packageManager, 'run', ['gen']))} to update ${color.addon('cloudflare')} types`
+			);
+		}
+		if (
+			options.adapter === 'static' &&
+			fileExists(cwd, `${directory.kitRoutes}/sverdle/+page.svelte`)
+		) {
+			steps.push(
+				`The ${color.route('/sverdle')} demo uses server-side form actions and won't work with the static adapter — remove the route or make it client-side only`
 			);
 		}
 		return steps;
