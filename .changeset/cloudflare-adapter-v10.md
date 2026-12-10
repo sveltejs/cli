@@ -1,5 +1,5 @@
 ---
-"sv": major
+"sv": minor
 ---
 
-breaking(sveltekit-adapter): use `@sveltejs/adapter-cloudflare` v10 and remove the `cfTarget` option
+feat(sveltekit-adapter): use `@sveltejs/adapter-cloudflare` v10 and remove the `cfTarget` option
