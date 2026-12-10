@@ -1,5 +1,6 @@
 ---
 'sv': patch
+'sv-utils': patch
 ---
 
-fix(migrate): update the const migration snapshot for trailing comments
+chore: require Svelte 5.59.2 for trailing-comment parser behavior
