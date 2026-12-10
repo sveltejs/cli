@@ -11,14 +11,7 @@ const { test, testCases } = setupTest(
 		kinds: [
 			{ type: 'node', options: { [addonId]: { adapter: 'node' } } },
 			{ type: 'auto', options: { [addonId]: { adapter: 'auto' } } },
-			{
-				type: 'cloudflare-workers',
-				options: { [addonId]: { adapter: 'cloudflare', cfTarget: 'workers' } }
-			},
-			{
-				type: 'cloudflare-pages',
-				options: { [addonId]: { adapter: 'cloudflare', cfTarget: 'pages' } }
-			}
+			{ type: 'cloudflare', options: { [addonId]: { adapter: 'cloudflare' } } }
 		],
 		filter: (addonTestCase) => addonTestCase.variant.includes('kit'),
 		browser: false
@@ -49,9 +42,22 @@ test.concurrent.for(testCases)('adapter $kind.type $variant', (testCase, { ...ct
 		expect(readFileSync(viteConfig, 'utf8')).toMatch(
 			'adapter-auto only supports some environments'
 		);
-	} else if (testCase.kind.type === 'cloudflare-workers') {
-		expect(readFileSync(join(cwd, 'wrangler.jsonc'), 'utf8')).toMatch('ASSETS');
-	} else if (testCase.kind.type === 'cloudflare-pages') {
-		expect(readFileSync(join(cwd, 'wrangler.jsonc'), 'utf8')).toMatch('pages_build_output_dir');
+	} else if (testCase.kind.type === 'cloudflare') {
+		expect(readFileSync(viteConfig, 'utf8')).toMatch('adapter-cloudflare');
+		expect(existsSync(join(cwd, 'wrangler.jsonc'))).toBe(false);
+		expect(existsSync(join(cwd, 'cloudflare.config.ts'))).toBe(false);
+
+		const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+		expect(pkg.devDependencies).not.toHaveProperty('cf');
+		expect(pkg.devDependencies).not.toHaveProperty('wrangler');
+		expect(pkg.scripts.preview).toBe('vite preview');
+		expect(pkg.scripts.gen).toBeUndefined();
+
+		const typeConfig = ['tsconfig.json', 'jsconfig.json']
+			.map((name) => join(cwd, name))
+			.find((file) => existsSync(file));
+		if (typeConfig) {
+			expect(readFileSync(typeConfig, 'utf8')).toContain('.cloudflare/types');
+		}
 	}
 });

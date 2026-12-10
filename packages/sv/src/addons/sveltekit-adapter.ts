@@ -1,16 +1,7 @@
-import {
-	color,
-	transforms,
-	resolveCommandArray,
-	fileExists,
-	loadPackageJson,
-	sanitizeName,
-	pm,
-	svelteConfig
-} from '@sveltejs/sv-utils';
+import { color, transforms, resolveCommandArray, pm, svelteConfig } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions } from '../core/options.ts';
-import { addToTypeConfigType, getNodeTypesVersion } from './common.ts';
+import { addToTypeConfigInclude, addToTypeConfigType, getNodeTypesVersion } from './common.ts';
 import { ADDON_IDS } from './ids.ts';
 
 const adapters = [
@@ -19,7 +10,7 @@ const adapters = [
 	{ id: 'bun', package: '@sveltejs/adapter-bun', version: '^1.0.1' },
 	{ id: 'static', package: '@sveltejs/adapter-static', version: '^4.0.1' },
 	{ id: 'vercel', package: '@sveltejs/adapter-vercel', version: '^7.0.3' },
-	{ id: 'cloudflare', package: '@sveltejs/adapter-cloudflare', version: '^8.0.2' },
+	{ id: 'cloudflare', package: '@sveltejs/adapter-cloudflare', version: '^10.0.0' },
 	{ id: 'netlify', package: '@sveltejs/adapter-netlify', version: '^7.0.1' }
 ] as const;
 type AdapterId = (typeof adapters)[number]['id'];
@@ -30,7 +21,6 @@ const ADAPTER_HINT_REGEX =
 
 export type SveltekitAdapterOptions = {
 	adapter: AdapterId;
-	cfTarget: 'workers' | 'pages';
 };
 
 const options = defineAddonOptions<SveltekitAdapterOptions>()
@@ -39,16 +29,6 @@ const options = defineAddonOptions<SveltekitAdapterOptions>()
 		question: 'Which SvelteKit adapter would you like to use?',
 		default: 'auto',
 		options: adapters.map((p) => ({ value: p.id, label: p.id, hint: p.package }))
-	})
-	.add('cfTarget', {
-		condition: (options) => options.adapter === 'cloudflare',
-		type: 'select',
-		question: 'Are you deploying to Workers (assets) or Pages?',
-		default: 'workers',
-		options: [
-			{ value: 'workers', label: 'Workers', hint: 'Recommended way to deploy to Cloudflare' },
-			{ value: 'pages', label: 'Pages' }
-		]
 	})
 	.build();
 
@@ -62,7 +42,7 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 	setup: ({ isKit, unsupported }) => {
 		if (!isKit) unsupported('Requires SvelteKit');
 	},
-	run: ({ sv, options, packageManager, file, cwd, language }) => {
+	run: ({ sv, options, packageManager, file, cwd, language, dependencyVersion }) => {
 		const adapter = adapters.find((a) => a.id === options.adapter)!;
 
 		sv.devDependency(adapter.package, adapter.version);
@@ -132,85 +112,24 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 		}
 
 		if (adapter.package === '@sveltejs/adapter-cloudflare') {
-			sv.devDependency('wrangler', '^4.162.0');
-
 			pm.allowBuilds({ sv, file, cwd, packageManager, packages: ['workerd'] });
 
-			// default to jsonc
-			const ext = fileExists(cwd, 'wrangler.toml') ? 'toml' : 'jsonc';
-
-			// Setup Cloudflare workers/pages config
-			const applyWranglerConfig = (data: Record<string, any>) => {
-				if (ext === 'jsonc') {
-					data.$schema ??= './node_modules/wrangler/config-schema.json';
-				}
-
-				if (!data.name) {
-					const pkg = loadPackageJson(cwd);
-					data.name = sanitizeName(pkg.data.name, 'wrangler');
-				}
-
-				data.compatibility_date ??= new Date().toISOString().split('T')[0];
-				data.compatibility_flags ??= [];
-
-				if (
-					!data.compatibility_flags.includes('nodejs_compat') &&
-					!data.compatibility_flags.includes('nodejs_als')
-				) {
-					data.compatibility_flags.push('nodejs_als');
-				}
-
-				switch (options.cfTarget) {
-					case 'workers':
-						data.main = '.svelte-kit/cloudflare/_worker.js';
-						data.assets ??= {};
-						data.assets.binding = 'ASSETS';
-						data.assets.directory = '.svelte-kit/cloudflare';
-						data.workers_dev = true;
-						data.preview_urls = true;
-						break;
-
-					case 'pages':
-						data.pages_build_output_dir = '.svelte-kit/cloudflare';
-						break;
-				}
-			};
-
-			sv.file(
-				`wrangler.${ext}`,
-				ext === 'toml'
-					? transforms.toml(({ data }) => applyWranglerConfig(data))
-					: transforms.json(({ data }) => applyWranglerConfig(data))
-			);
-
-			sv.file(
-				file.package,
-				transforms.json(({ data, json }) => {
-					if (file.typeConfig) {
-						// Setup wrangler types command and prepend to check/build
-						json.packageScriptsUpsert(data, 'gen', 'wrangler types');
-						json.packageScriptsUpsert(data, 'check', 'wrangler types --check', { mode: 'prepend' });
-						json.packageScriptsUpsert(data, 'build', 'wrangler types --check', { mode: 'prepend' });
-					}
-
-					data.scripts.preview =
-						options.cfTarget === 'workers'
-							? 'wrangler dev .svelte-kit/cloudflare/_worker.js --port 4173'
-							: 'wrangler pages dev .svelte-kit/cloudflare --port 4173';
-				})
-			);
-
-			if (file.typeConfig) {
-				// Add Cloudflare generated types to jsconfig/tsconfig
-				addToTypeConfigType({ sv, cwd, language, entry: './worker-configuration.d.ts' });
-			}
+			// the cloudflare vite plugin generates worker types here
+			const kitVersion = dependencyVersion('@sveltejs/kit');
+			addToTypeConfigInclude({
+				sv,
+				cwd,
+				language,
+				kitVersion,
+				entry: '.cloudflare/types'
+			});
 		}
 	},
 	nextSteps({ options, packageManager }) {
 		const steps: string[] = [];
 		if (options.adapter === 'cloudflare') {
 			steps.push(
-				`Run ${color.command(resolveCommandArray(packageManager, 'run', ['gen']))} to update ${color.addon('cloudflare')} types`
+				`Run ${color.command(resolveCommandArray(packageManager, 'execute', ['cf', 'deploy']))} to deploy to ${color.addon('cloudflare')}`
 			);
 		}
 		return steps;
