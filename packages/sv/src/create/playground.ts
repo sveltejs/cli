@@ -11,8 +11,8 @@ import {
 	downloadJson,
 	Walker
 } from '@sveltejs/sv-utils';
-import { filePaths } from '../core/common.ts';
-import { parseNpmSpecifier } from '../core/npm-registry.ts';
+import { sort_record, filePaths } from '../core/common.ts';
+import { parseImportPath } from '../core/npm-registry.ts';
 import { dist_dir } from './utils.ts';
 
 export function validatePlaygroundUrl(link: string): boolean {
@@ -120,37 +120,14 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 			.filter((node) => node.type === 'ImportDeclaration')
 			.map((node) => node.source.value as string)
 			.filter((importPath) => !nonPackagePrefixes.some((prefix) => importPath.startsWith(prefix)))
-			.map(extractPackageInfo)
+			.map(parseImportPath)
 			// Svelte related packages already come with the created project
-			.filter(({ pkgName }) => !pkgName.startsWith('@sveltejs/') && pkgName !== 'svelte')
-			.forEach(({ pkgName, version }) => packages.set(pkgName, version));
+			.filter(
+				({ packageName }) => !packageName.startsWith('@sveltejs/') && packageName !== 'svelte'
+			)
+			.forEach(({ packageName, tag }) => packages.set(packageName, tag));
 	}
 	return packages;
-}
-
-/**
- * Extracts a package's name and it's versions from a provided import path.
- *
- * Handles imports with or without subpaths (e.g. `pkg-name/subpath`, `@org/pkg-name/subpath`)
- * as well as specified versions (e.g. pkg-name@1.2.3).
- */
-function extractPackageInfo(importPath: string): { pkgName: string; version: string } {
-	let pkgName = '';
-
-	// handle scoped deps
-	if (importPath.startsWith('@')) {
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		const [org, pkg, _subpath] = importPath.split('/', 3);
-		pkgName = `${org}/${pkg}`;
-	}
-
-	if (!pkgName) {
-		[pkgName] = importPath.split('/', 2);
-	}
-
-	// e.g. `pkg-name@1.2.3` or `@scope/pkg-name@1.2.3`
-	const { packageName, tag } = parseNpmSpecifier(pkgName);
-	return { pkgName: packageName, version: tag };
 }
 
 export function setupPlaygroundProject(
@@ -229,7 +206,7 @@ export function setupPlaygroundProject(
 	const pkgSource = fs.readFileSync(pkgPath, 'utf-8');
 	const pkgJson = parse.json(pkgSource);
 	let updatePackageJson = false;
-	if (installDependencies && dependencies.size >= 0) {
+	if (installDependencies && dependencies.size > 0) {
 		updatePackageJson = true;
 		pkgJson.data.dependencies ??= {};
 		for (const [dep, version] of dependencies) {
@@ -279,5 +256,13 @@ export function setupPlaygroundProject(
 	if (experimentalAsyncNeeded) addExperimentalAsync();
 
 	// only update the package.json if we made any changes
-	if (updatePackageJson) fs.writeFileSync(pkgPath, pkgJson.generateCode(), 'utf-8');
+	if (updatePackageJson) {
+		if (pkgJson.data.dependencies) {
+			pkgJson.data.dependencies = sort_record(pkgJson.data.dependencies);
+		}
+		if (pkgJson.data.devDependencies) {
+			pkgJson.data.devDependencies = sort_record(pkgJson.data.devDependencies);
+		}
+		fs.writeFileSync(pkgPath, pkgJson.generateCode(), 'utf-8');
+	}
 }
