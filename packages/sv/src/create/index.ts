@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeName } from '@sveltejs/sv-utils';
-import { filePaths, type PackageJSON } from '../core/common.ts';
+import { sort_record, filePaths, type PackageJSON } from '../core/common.ts';
 import { mkdirp, copy, dist_dir, replace, kv } from './utils.ts';
 
 const publicTemplateTypes = ['minimal', 'demo', 'library', 'addon'] as const;
@@ -74,20 +74,9 @@ function finalize_package_json(cwd: string, name: string) {
 	const pkg_file = path.join(cwd, filePaths.packageJson);
 	const pkg: PackageJSON = JSON.parse(fs.readFileSync(pkg_file, 'utf-8'));
 
-	pkg.dependencies = sort_keys(pkg.dependencies);
-	pkg.devDependencies = sort_keys(pkg.devDependencies);
+	if (pkg.dependencies) pkg.dependencies = sort_record(pkg.dependencies);
+	if (pkg.devDependencies) pkg.devDependencies = sort_record(pkg.devDependencies);
 	pkg.name = sanitizeName(name, 'package');
 
 	fs.writeFileSync(pkg_file, JSON.stringify(pkg, null, '\t') + '\n');
-}
-
-function sort_keys<T>(obj?: Record<string, T>) {
-	if (!obj) return;
-
-	return Object.keys(obj)
-		.sort()
-		.reduce<Record<string, T>>((sorted, key) => {
-			sorted[key] = obj[key];
-			return sorted;
-		}, {});
 }

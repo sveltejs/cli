@@ -11,7 +11,8 @@ import {
 	downloadJson,
 	Walker
 } from '@sveltejs/sv-utils';
-import { filePaths } from '../core/common.ts';
+import { sort_record, filePaths } from '../core/common.ts';
+import { parseImportPath } from '../core/npm-registry.ts';
 import { dist_dir } from './utils.ts';
 
 export function validatePlaygroundUrl(link: string): boolean {
@@ -95,17 +96,15 @@ async function decodeAndDecompressText(input: string) {
  * @returns A Map of packages with it's name as the key, and it's version as the value.
  */
 export function detectPlaygroundDependencies(files: PlaygroundData['files']): Map<string, string> {
-	const packages = new Map<string, string>();
-
-	// Prefixes for packages that should be excluded (built-in or framework packages)
-	const excludedPrefixes = [
+	const nonPackagePrefixes = [
+		'./', // relative imports
+		'/', // absolute imports
 		'$', // SvelteKit framework imports
 		'#', // subpath imports from the project itself
-		'node:', // Node.js built-in modules
-		'svelte', // Svelte core packages
-		'@sveltejs/' // All SvelteKit packages
+		'node:' // Node.js built-in modules
 	];
 
+	const packages = new Map<string, string>();
 	for (const file of files) {
 		let ast: AstTypes.Program | undefined;
 		if (file.name.endsWith('.svelte')) {
@@ -117,52 +116,18 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 		}
 		if (!ast) continue;
 
-		const imports = ast.body
-			.filter((node): node is AstTypes.ImportDeclaration => node.type === 'ImportDeclaration')
+		ast.body
+			.filter((node) => node.type === 'ImportDeclaration')
 			.map((node) => node.source.value as string)
-			.filter((importPath) => !importPath.startsWith('./') && !importPath.startsWith('/'))
-			.filter((importPath) => !excludedPrefixes.some((prefix) => importPath.startsWith(prefix)))
-			.map(extractPackageInfo);
-
-		imports.forEach(({ pkgName, version }) => packages.set(pkgName, version));
+			.filter((importPath) => !nonPackagePrefixes.some((prefix) => importPath.startsWith(prefix)))
+			.map(parseImportPath)
+			// Svelte related packages already come with the created project
+			.filter(
+				({ packageName }) => !packageName.startsWith('@sveltejs/') && packageName !== 'svelte'
+			)
+			.forEach(({ packageName, tag }) => packages.set(packageName, tag));
 	}
-
 	return packages;
-}
-
-/**
- * Extracts a package's name and it's versions from a provided import path.
- *
- * Handles imports with or without subpaths (e.g. `pkg-name/subpath`, `@org/pkg-name/subpath`)
- * as well as specified versions (e.g. pkg-name@1.2.3).
- */
-function extractPackageInfo(importPath: string): { pkgName: string; version: string } {
-	let pkgName = '';
-
-	// handle scoped deps
-	if (importPath.startsWith('@')) {
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		const [org, pkg, _subpath] = importPath.split('/', 3);
-		pkgName = `${org}/${pkg}`;
-	}
-
-	if (!pkgName) {
-		[pkgName] = importPath.split('/', 2);
-	}
-
-	const version = extractPackageVersion(pkgName);
-	// strips the package's version from the name, if present
-	if (version !== 'latest') pkgName = pkgName.replace(`@${version}`, '');
-	return { pkgName, version };
-}
-
-function extractPackageVersion(pkgName: string) {
-	let version = 'latest';
-	// e.g. `pkg-name@1.2.3` (starting from index 1 to ignore the first `@` in scoped packages)
-	if (pkgName.includes('@', 1)) {
-		[, version] = pkgName.split('@');
-	}
-	return version;
 }
 
 export function setupPlaygroundProject(
@@ -241,7 +206,7 @@ export function setupPlaygroundProject(
 	const pkgSource = fs.readFileSync(pkgPath, 'utf-8');
 	const pkgJson = parse.json(pkgSource);
 	let updatePackageJson = false;
-	if (installDependencies && dependencies.size >= 0) {
+	if (installDependencies && dependencies.size > 0) {
 		updatePackageJson = true;
 		pkgJson.data.dependencies ??= {};
 		for (const [dep, version] of dependencies) {
@@ -291,5 +256,13 @@ export function setupPlaygroundProject(
 	if (experimentalAsyncNeeded) addExperimentalAsync();
 
 	// only update the package.json if we made any changes
-	if (updatePackageJson) fs.writeFileSync(pkgPath, pkgJson.generateCode(), 'utf-8');
+	if (updatePackageJson) {
+		if (pkgJson.data.dependencies) {
+			pkgJson.data.dependencies = sort_record(pkgJson.data.dependencies);
+		}
+		if (pkgJson.data.devDependencies) {
+			pkgJson.data.devDependencies = sort_record(pkgJson.data.devDependencies);
+		}
+		fs.writeFileSync(pkgPath, pkgJson.generateCode(), 'utf-8');
+	}
 }

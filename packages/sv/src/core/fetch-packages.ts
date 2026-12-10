@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { platform } from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
@@ -11,6 +10,7 @@ import pkg from '../../package.json' with { type: 'json' };
 import * as common from './common.ts';
 import { PackageJSONSchema, type PackageJSON } from './common.ts';
 import type { AddonDefinition, AddonReference } from './config.ts';
+import { getBlocklist, isBlocklisted } from './npm-registry.ts';
 
 const packageJsonPath = packageJson.up({ cwd: import.meta.dirname });
 if (!packageJsonPath) throw new Error('Could not locate the `package.json` of `sv`');
@@ -20,8 +20,6 @@ const NODE_MODULES = path.join(path.dirname(packageJsonPath), 'node_modules');
 const SV_UTILS = '@sveltejs/sv-utils';
 // exact once published (pnpm rewrites `workspace:*`), so the mismatch check is skipped in dev
 const SV_UTILS_VERSION: string = pkg.dependencies[SV_UTILS];
-
-type PackageBlocklist = { npm_names: string[] };
 
 function parsePackageJSON(value: unknown, specifier: string): PackageJSON {
 	const result = v.safeParse(PackageJSONSchema, value);
@@ -133,12 +131,7 @@ export async function downloadPackage(options: DownloadOptions): Promise<AddonDe
 		try {
 			fs.symlinkSync(options.path, dest, 'dir');
 		} catch (error) {
-			// Windows requires admin privileges for symlinks
-			if (
-				platform() === 'win32' &&
-				common.isNodeError(error) &&
-				(error.code === 'EPERM' || error.code === 'EACCES')
-			) {
+			if (common.isSymlinkPermissionError(error)) {
 				// fall back to copying the directory
 				copyDirectorySync(options.path, dest);
 			} else {
@@ -234,10 +227,7 @@ export async function getPackageJSON(ref: AddonReference): Promise<{
 	}
 
 	// Check blocklist
-	const blocklist: PackageBlocklist = await downloadJson(
-		'https://raw.githubusercontent.com/sveltejs/cli/refs/heads/main/packages/sv/blocklist.json'
-	);
-	if (blocklist.npm_names.includes(source.packageName)) {
+	if (isBlocklisted(await getBlocklist(), source.packageName)) {
 		common.errorAndExit(
 			`${color.warning(source.packageName)} blocked from being installed. If this is not the intended behavior please open an issue here: https://github.com/sveltejs/cli/issues.`
 		);
