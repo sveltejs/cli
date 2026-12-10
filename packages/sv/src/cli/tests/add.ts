@@ -193,6 +193,22 @@ describe('resolvePreferredOptions', () => {
 	});
 });
 
+describe('CLI options', () => {
+	it('keeps colons in string values', async () => {
+		const addon = defineAddon({
+			id: 'test-url',
+			options: defineAddonOptions()
+				.add('url', { question: 'URL', type: 'string', default: '' })
+				.build(),
+			run: () => {}
+		});
+
+		const { answers } = await prompt([addon], { 'test-url': ['url:https://example.com:8080'] });
+
+		expect(answers['test-url'].url).toBe('https://example.com:8080');
+	});
+});
+
 describe('add-on picker', () => {
 	it('adds [community] as the last option', async () => {
 		multiselect.mockResolvedValue([]);
