@@ -956,7 +956,7 @@ export async function runAddonsApply({
 
 	await formatFiles({ cwd: options.cwd });
 
-	const nextSteps = getNextSteps(successfulAddons, workspace, answers, setupResults);
+	const nextSteps = await getNextSteps(successfulAddons, workspace, answers, setupResults);
 	if (packageManager && !depsInstalled && installNeeded) {
 		nextSteps.unshift(
 			`Install ${color.command(packageManager)}, then run ${color.command(resolveCommandArray(packageManager, 'install', []))}`
@@ -966,20 +966,25 @@ export async function runAddonsApply({
 	return { nextSteps, argsFormattedAddons, successfulAddons, setupResults };
 }
 
-export function getNextSteps(
+export async function getNextSteps(
 	loadedAddons: LoadedAddon[],
 	workspace: Workspace,
 	answers: Record<string, OptionValues<any>>,
 	setupResults: Record<string, SetupResult>
-): string[] {
+): Promise<string[]> {
 	const addonDefs = loadedAddons.map((l) => l.addon);
+	// reload workspace, as the addons might have changed it (e.g. added dependencies)
+	const updatedWorkspace = await createWorkspace({
+		cwd: workspace.cwd,
+		packageManager: workspace.packageManager
+	});
 
 	return orderAddons(addonDefs, setupResults)
 		.map((loaded) => {
 			const { addon } = loadedAddons.find((l) => l.addon.id === loaded.id)!;
 			if (!addon.nextSteps) return;
 			const addonOptions = answers[addon.id];
-			const addonNextSteps = addon.nextSteps({ ...workspace, options: addonOptions });
+			const addonNextSteps = addon.nextSteps({ ...updatedWorkspace, options: addonOptions });
 			if (addonNextSteps.length === 0) return;
 
 			let addonMessage = `${color.addon(addon.id)}:\n`;

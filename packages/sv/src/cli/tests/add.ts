@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import process from 'node:process';
 import * as p from '@clack/prompts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +15,7 @@ import {
 	type SetupResult
 } from '../../core/config.ts';
 import { createWorkspace } from '../../core/workspace.ts';
-import { promptAddonQuestions, resolvePreferredOptions } from '../add.ts';
+import { getNextSteps, promptAddonQuestions, resolvePreferredOptions } from '../add.ts';
 
 // ESM namespace exports can't be spied on
 vi.mock('@clack/prompts', async (importOriginal) => ({
@@ -206,6 +209,29 @@ describe('CLI options', () => {
 		const { answers } = await prompt([addon], { 'test-url': ['url:https://example.com:8080'] });
 
 		expect(answers['test-url'].url).toBe('https://example.com:8080');
+	});
+});
+
+describe('next steps', () => {
+	it('sees dependencies added by other add-ons in the same run', async () => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-next-steps-'));
+		const writePackageJson = (devDependencies: Record<string, string>) =>
+			fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ devDependencies }));
+		writePackageJson({});
+		const workspace = await createWorkspace({ cwd, packageManager: 'npm' });
+		// what `sveltekit-adapter="adapter:cloudflare"` adds before drizzle runs
+		writePackageJson({ '@sveltejs/adapter-cloudflare': '^8.0.2' });
+
+		const steps = await getNextSteps(
+			[createLoadedAddon(getAddonDetails('drizzle'))],
+			workspace,
+			{ drizzle: { database: 'd1' } },
+			{}
+		);
+
+		const text = steps.join('\n');
+		expect(text).toContain('db:push');
+		expect(text).not.toContain('Cloudflare D1 requires');
 	});
 });
 

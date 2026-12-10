@@ -421,7 +421,12 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 
 	common.updateAgent(directory, language, packageManager ?? 'npm', loadedAddons);
 
-	const addOnNextSteps = getNextSteps(addOnSuccessfulAddons, workspace, answers, addonSetupResults);
+	const addOnNextSteps = await getNextSteps(
+		addOnSuccessfulAddons,
+		workspace,
+		answers,
+		addonSetupResults
+	);
 
 	addEngineStrict({ cwd: projectPath, packageManager });
 	addAllowBuilds({ cwd: projectPath, packageManager, packages: ['esbuild'] });
