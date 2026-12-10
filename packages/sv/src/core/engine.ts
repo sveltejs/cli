@@ -117,6 +117,8 @@ export async function applyAddons({
 	filesToFormat: string[];
 	status: Record<string, string[] | 'success'>;
 	installNeeded: boolean;
+	/** workspace reloaded after all add-ons ran, reflecting changes they made (e.g. added dependencies) */
+	finalWorkspace: Workspace;
 }> {
 	const filesToFormat = new Set<string>();
 	const status: Record<string, string[] | 'success'> = {};
@@ -168,10 +170,17 @@ export async function applyAddons({
 		}
 	}
 
+	// reload workspace, as the add-ons might have changed it (e.g. added dependencies)
+	const finalWorkspace =
+		ordered.length > 0
+			? await createWorkspace({ cwd: workspace.cwd, packageManager: workspace.packageManager })
+			: workspace;
+
 	return {
 		filesToFormat: Array.from(filesToFormat),
 		status,
-		installNeeded
+		installNeeded,
+		finalWorkspace
 	};
 }
 
