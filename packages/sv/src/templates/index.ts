@@ -1,5 +1,6 @@
 import { defineTemplate, type LanguageType, type Template } from '../core/templates.ts';
 import { create as scaffold } from '../core/scaffold.ts';
+import addon from './addon.ts';
 import demo from './demo.ts';
 import library from './library.ts';
 import minimal from './minimal.ts';
@@ -21,6 +22,7 @@ export const definitions: Record<TemplateType | 'playground', Template> = {
 	minimal,
 	demo,
 	library,
+	addon,
 	// 'svelte' comes verbatim from create-vite, `package.json` included
 	svelte: defineTemplate({ id: 'svelte', verbatim: true }),
 	playground
