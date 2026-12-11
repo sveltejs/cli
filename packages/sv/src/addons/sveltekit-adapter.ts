@@ -124,7 +124,7 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 				})
 			);
 
-			// form actions cannot be prerendered so an untouched sverdle is swapped for a browser only one
+			// the demo's Sverdle requires a server, so we need to make it run client-side
 			const sverdle = `${directory.kitRoutes}/sverdle`;
 			const overlay = staticSverdle(cwd, sverdle, language);
 			if (overlay) {
