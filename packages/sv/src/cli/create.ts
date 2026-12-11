@@ -37,13 +37,8 @@ import {
 	templates,
 	type TemplateType
 } from '../templates/index.ts';
-import {
-	detectPlaygroundDependencies,
-	downloadPlaygroundData,
-	parsePlaygroundUrl,
-	setupPlaygroundProject,
-	validatePlaygroundUrl
-} from '../templates/playground.ts';
+import { validatePlaygroundUrl } from '../templates/playground.ts';
+templates;
 import {
 	addonArgsHandler,
 	classifyAddons,
@@ -360,7 +355,12 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	});
 
 	if (options.fromPlayground) {
-		await createProjectFromPlayground(options.fromPlayground, projectPath);
+		await applyTemplate({
+			template: getTemplate('playground'),
+			cwd: projectPath,
+			types: language,
+			input: { url: options.fromPlayground }
+		});
 	}
 
 	p.log.success('Project created');
@@ -448,37 +448,6 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	}
 
 	return { directory: projectPath, addOnNextSteps, packageManager, depsInstalled };
-}
-
-async function createProjectFromPlayground(url: string, cwd: string): Promise<void> {
-	const urlData = parsePlaygroundUrl(url);
-	const playground = await downloadPlaygroundData(urlData);
-
-	// Detect external dependencies and ask for confirmation
-	const dependencies = detectPlaygroundDependencies(playground.files);
-	const installDependencies = await confirmExternalDependencies(Array.from(dependencies.keys()));
-
-	setupPlaygroundProject(url, playground, cwd, installDependencies);
-}
-
-async function confirmExternalDependencies(dependencies: string[]): Promise<boolean> {
-	if (dependencies.length === 0) return false;
-
-	const dependencyList = dependencies.map(color.warning).join(', ');
-	p.log.warn(
-		`The following external dependencies were found in the playground:\n\n${dependencyList}`
-	);
-
-	const installDeps = await p.confirm({
-		message: 'Do you want to install these external dependencies?',
-		initialValue: false
-	});
-	if (p.isCancel(installDeps)) {
-		p.cancel('Operation cancelled.');
-		process.exit(0);
-	}
-
-	return installDeps;
 }
 
 interface CreateVirtualWorkspaceOptions {

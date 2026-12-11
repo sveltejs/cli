@@ -3,6 +3,7 @@ import { create as scaffold } from '../core/scaffold.ts';
 import demo from './demo.ts';
 import library from './library.ts';
 import minimal from './minimal.ts';
+import playground from './playground.ts';
 
 export type { File } from '../core/scaffold.ts';
 export type { LanguageType };
@@ -21,7 +22,8 @@ export const definitions: Record<TemplateType | 'playground', Template> = {
 	demo,
 	library,
 	// 'svelte' comes verbatim from create-vite, `package.json` included
-	svelte: defineTemplate({ id: 'svelte', verbatim: true })
+	svelte: defineTemplate({ id: 'svelte', verbatim: true }),
+	playground
 };
 
 export function getTemplate(template: TemplateType | 'playground'): Template {

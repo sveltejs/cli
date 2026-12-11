@@ -3,12 +3,12 @@ import path from 'node:path';
 import * as find from 'empathic/find';
 import { expect, test } from 'vitest';
 import { removeDirectory } from '../../core/common.ts';
+import { applyTemplate } from '../../core/scaffold.ts';
 import { create } from '../index.ts';
-import {
+import playground, {
 	detectPlaygroundDependencies,
 	downloadPlaygroundData,
 	parsePlaygroundUrl,
-	setupPlaygroundProject,
 	validatePlaygroundUrl
 } from '../playground.ts';
 
@@ -182,18 +182,15 @@ test('download and convert playground e2e (svelte async)', async () => {
 		types: 'typescript'
 	});
 
-	const playground = await downloadPlaygroundData({
-		playgroundId: '770bbef086034b9f8e337bab57efe8d8',
-		hash: undefined,
-		svelteVersion: '5.38.7'
+	await applyTemplate({
+		template: playground,
+		cwd: directory,
+		types: 'typescript',
+		input: {
+			url: 'https://svelte.dev/playground/770bbef086034b9f8e337bab57efe8d8?version=5.38.7',
+			installDependencies: true
+		}
 	});
-
-	setupPlaygroundProject(
-		'https://svelte.dev/playground/770bbef086034b9f8e337bab57efe8d8',
-		playground,
-		directory,
-		true
-	);
 
 	const pageFilePath = path.join(directory, 'src/routes/+page.svelte');
 	const pageContent = fs.readFileSync(pageFilePath, 'utf-8');
@@ -232,18 +229,15 @@ test('download and convert playground e2e (pre svelte async)', async () => {
 		types: 'typescript'
 	});
 
-	const playground = await downloadPlaygroundData({
-		playgroundId: '770bbef086034b9f8e337bab57efe8d8',
-		hash: undefined,
-		svelteVersion: '5.0.5'
+	await applyTemplate({
+		template: playground,
+		cwd: directory,
+		types: 'typescript',
+		input: {
+			url: 'https://svelte.dev/playground/770bbef086034b9f8e337bab57efe8d8?version=5.0.5',
+			installDependencies: true
+		}
 	});
-
-	setupPlaygroundProject(
-		'https://svelte.dev/playground/770bbef086034b9f8e337bab57efe8d8',
-		playground,
-		directory,
-		true
-	);
 
 	const packageJsonPath = path.join(directory, 'package.json');
 	const packageJsonContent = fs.readFileSync(packageJsonPath, 'utf-8');

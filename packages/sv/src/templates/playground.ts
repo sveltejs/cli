@@ -1,19 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
+import * as p from '@clack/prompts';
 import {
-	type AstTypes,
+	color,
+	downloadJson,
 	isVersionUnsupportedBelow,
-	js,
 	parse,
 	svelte,
 	svelteConfig,
-	loadFile,
-	downloadJson,
-	Walker
+	transforms,
+	type AstTypes
 } from '@sveltejs/sv-utils';
-import { sort_record, filePaths } from '../core/common.ts';
 import { dist_dir } from '../core/dist.ts';
 import { parseImportPath } from '../core/npm-registry.ts';
+import { defineTemplate } from '../core/templates.ts';
 
 export function validatePlaygroundUrl(link: string): boolean {
 	try {
@@ -45,7 +46,7 @@ export function parsePlaygroundUrl(link: string): PlaygroundURL {
 	return { playgroundId, hash, svelteVersion };
 }
 
-type PlaygroundData = {
+export type PlaygroundData = {
 	name: string;
 	files: Array<{ name: string; content: string }>;
 	svelteVersion?: string;
@@ -130,139 +131,122 @@ export function detectPlaygroundDependencies(files: PlaygroundData['files']): Ma
 	return packages;
 }
 
-export function setupPlaygroundProject(
-	url: string,
-	playground: PlaygroundData,
-	cwd: string,
-	installDependencies: boolean
-): void {
-	const mainFile = playground.files.find((file) => file.name === 'App.svelte');
-	if (!mainFile) throw new Error('Failed to find `App.svelte` entrypoint.');
+export default defineTemplate({
+	id: 'playground',
+	run: async ({ sv, cwd, input }) => {
+		const url = String(input.url);
+		const playground = await downloadPlaygroundData(parsePlaygroundUrl(url));
 
-	const dependencies = detectPlaygroundDependencies(playground.files);
-	for (const file of playground.files) {
-		for (const [pkg, version] of dependencies) {
-			// if a version was specified, we'll remove it from all import paths
-			if (version !== 'latest') {
-				file.content = file.content.replaceAll(`${pkg}@${version}`, pkg);
+		const mainFile = playground.files.find((file) => file.name === 'App.svelte');
+		if (!mainFile) throw new Error('Failed to find `App.svelte` entrypoint.');
+
+		const dependencies = detectPlaygroundDependencies(playground.files);
+
+		// `installDependencies` lets callers (CLI args, tests) skip the interactive confirm
+		let installDependencies = input.installDependencies as boolean | undefined;
+		if (installDependencies === undefined) {
+			installDependencies = await confirmExternalDependencies(Array.from(dependencies.keys()));
+		}
+		if (installDependencies) {
+			for (const [pkg, version] of dependencies) {
+				sv.dependency(pkg, version);
 			}
 		}
 
-		// write file to disk
-		const filePath = path.join(cwd, 'src', 'lib', 'playground', file.name);
-		fs.mkdirSync(path.dirname(filePath), { recursive: true });
-		fs.writeFileSync(filePath, file.content, 'utf8');
-	}
-
-	// add PlaygroundLayout.svelte
-	{
-		const layout = fs.readFileSync(
-			path.join(dist_dir, 'playground', 'PlaygroundLayout.svelte'),
-			'utf-8'
-		);
-		const { ast, generateCode } = parse.svelte(layout);
-		// change title and url placeholders
-		svelte.ensureScript(ast);
-		// tsgo can't infer visitor node types from zimmerframe's distributive conditional
-		Walker.walk(ast.instance.content as AstTypes.Node, null, {
-			Literal(node) {
-				if (node.value === '$sv-title-$sv') {
-					node.value = playground.name;
-					node.raw = undefined;
-				} else if (node.value === '$sv-url-$sv') {
-					node.value = url;
-					node.raw = undefined;
+		for (const file of playground.files) {
+			for (const [pkg, version] of dependencies) {
+				// if a version was specified, we'll remove it from all import paths
+				if (version !== 'latest') {
+					file.content = file.content.replaceAll(`${pkg}@${version}`, pkg);
 				}
 			}
+
+			sv.file(path.join('src', 'lib', 'playground', file.name), () => file.content);
+		}
+
+		sv.file('src/lib/PlaygroundLayout.svelte', () => {
+			const manifest = path.join(dist_dir, 'templates', 'playground', 'files.json');
+			const layout = (
+				JSON.parse(fs.readFileSync(manifest, 'utf-8')) as Array<{ name: string; contents: string }>
+			).find((file) => file.name === 'PlaygroundLayout.svelte')!.contents;
+
+			return layout.replaceAll('$sv-title-$sv', playground.name).replaceAll('$sv-url-$sv', url);
 		});
 
-		fs.writeFileSync(path.join(cwd, 'src/lib/PlaygroundLayout.svelte'), generateCode(), 'utf-8');
-	}
-
-	// add app import to +page.svelte
-	const filePath = path.join(cwd, 'src/routes/+page.svelte');
-	const content = fs.readFileSync(filePath, 'utf-8');
-	const { ast, generateCode } = parse.svelte(content);
-	svelte.ensureScript(ast);
-	js.imports.addDefault(ast.instance.content, {
-		as: 'App',
-		from: `#lib/playground/${mainFile.name}`
-	});
-	js.imports.addDefault(ast.instance.content, {
-		as: 'PlaygroundLayout',
-		from: `#lib/PlaygroundLayout.svelte`
-	});
-	svelte.addFragment(
-		ast,
-		`<PlaygroundLayout>
+		// add app import to +page.svelte
+		sv.file(
+			'src/routes/+page.svelte',
+			transforms.svelteScript({ language: 'js' }, ({ ast, js, svelte }) => {
+				js.imports.addDefault(ast.instance.content, {
+					as: 'App',
+					from: `#lib/playground/${mainFile.name}`
+				});
+				js.imports.addDefault(ast.instance.content, {
+					as: 'PlaygroundLayout',
+					from: '#lib/PlaygroundLayout.svelte'
+				});
+				svelte.addFragment(
+					ast,
+					`<PlaygroundLayout>
 		<App />
 	</PlaygroundLayout>`
-	);
-	const newContent = generateCode();
-	fs.writeFileSync(filePath, newContent, 'utf-8');
-
-	// add packages as dependencies to package.json if requested
-	const pkgPath = path.join(cwd, filePaths.packageJson);
-	const pkgSource = fs.readFileSync(pkgPath, 'utf-8');
-	const pkgJson = parse.json(pkgSource);
-	let updatePackageJson = false;
-	if (installDependencies && dependencies.size > 0) {
-		updatePackageJson = true;
-		pkgJson.data.dependencies ??= {};
-		for (const [dep, version] of dependencies) {
-			pkgJson.data.dependencies[dep] = version;
-		}
-	}
-
-	let experimentalAsyncNeeded = true;
-	const addExperimentalAsync = () => {
-		// `compilerOptions` is a svelte-level option, so it goes on `config` regardless of whether
-		// the config lives in `svelte.config.js` or inside `sveltekit()` in `vite.config.js`.
-		svelteConfig.edit(
-			{
-				cwd,
-				sv: {
-					file: (p, edit) => {
-						const result = edit(loadFile(cwd, p));
-						if (result === false || result === '') return;
-						fs.writeFileSync(path.join(cwd, p), result, 'utf-8');
-					}
-				}
-			},
-			({ override }) => {
-				override({ compilerOptions: { experimental: { async: true } } });
-			}
+				);
+			})
 		);
-	};
 
-	// we want to change the svelte version, even if the user decided
-	// to not install external dependencies
-	if (playground.svelteVersion) {
-		updatePackageJson = true;
+		let experimentalAsyncNeeded = true;
+		const addExperimentalAsync = () => {
+			// `compilerOptions` is a svelte-level option, so it goes on `config` regardless of whether
+			// the config lives in `svelte.config.js` or inside `sveltekit()` in `vite.config.js`.
+			svelteConfig.edit({ sv, cwd }, ({ override }) => {
+				override({ compilerOptions: { experimental: { async: true } } });
+			});
+		};
 
-		// from https://github.com/sveltejs/svelte.dev/blob/ba7ad256f786aa5bc67eac3a58608f3f50b59e91/packages/repl/src/lib/workers/npm.ts#L14
-		const pkgPrNewRegex = /^(pr|commit|branch)-(.+)/;
-		const match = pkgPrNewRegex.exec(playground.svelteVersion);
-		const version = match ? `https://pkg.pr.new/svelte@${match[2]}` : `${playground.svelteVersion}`;
-		pkgJson.data.devDependencies['svelte'] = version;
+		// we want to change the svelte version, even if the user decided
+		// to not install external dependencies
+		if (playground.svelteVersion) {
+			// from https://github.com/sveltejs/svelte.dev/blob/ba7ad256f786aa5bc67eac3a58608f3f50b59e91/packages/repl/src/lib/workers/npm.ts#L14
+			const pkgPrNewRegex = /^(pr|commit|branch)-(.+)/;
+			const match = pkgPrNewRegex.exec(playground.svelteVersion);
+			const version = match
+				? `https://pkg.pr.new/svelte@${match[2]}`
+				: `${playground.svelteVersion}`;
 
-		// if the version is a "pkg.pr.new" version, we don't need to check for support, we will use the fallback
-		if (!version.includes('pkg.pr.new')) {
-			const unsupported = isVersionUnsupportedBelow(version, '5.36');
-			if (unsupported) experimentalAsyncNeeded = false;
+			sv.file(
+				'package.json',
+				transforms.json(({ data }) => {
+					data.devDependencies['svelte'] = version;
+				})
+			);
+
+			// if the version is a "pkg.pr.new" version, we don't need to check for support, we will use the fallback
+			if (!version.includes('pkg.pr.new')) {
+				const unsupported = isVersionUnsupportedBelow(version, '5.36');
+				if (unsupported) experimentalAsyncNeeded = false;
+			}
 		}
+
+		if (experimentalAsyncNeeded) addExperimentalAsync();
+	}
+});
+
+async function confirmExternalDependencies(dependencies: string[]): Promise<boolean> {
+	if (dependencies.length === 0) return false;
+
+	const dependencyList = dependencies.map(color.warning).join(', ');
+	p.log.warn(
+		`The following external dependencies were found in the playground:\n\n${dependencyList}`
+	);
+
+	const installDeps = await p.confirm({
+		message: 'Do you want to install these external dependencies?',
+		initialValue: false
+	});
+	if (p.isCancel(installDeps)) {
+		p.cancel('Operation cancelled.');
+		process.exit(0);
 	}
 
-	if (experimentalAsyncNeeded) addExperimentalAsync();
-
-	// only update the package.json if we made any changes
-	if (updatePackageJson) {
-		if (pkgJson.data.dependencies) {
-			pkgJson.data.dependencies = sort_record(pkgJson.data.dependencies);
-		}
-		if (pkgJson.data.devDependencies) {
-			pkgJson.data.devDependencies = sort_record(pkgJson.data.devDependencies);
-		}
-		fs.writeFileSync(pkgPath, pkgJson.generateCode(), 'utf-8');
-	}
+	return installDeps;
 }
