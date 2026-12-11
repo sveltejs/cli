@@ -126,9 +126,11 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 
 			// form actions cannot be prerendered so an untouched sverdle is swapped for a browser only one
 			const sverdle = `${directory.kitRoutes}/sverdle`;
-			const page = staticSverdlePage(cwd, sverdle, language);
-			if (page) {
-				sv.file(`${sverdle}/+page.svelte`, () => page);
+			const overlay = staticSverdle(cwd, sverdle, language);
+			if (overlay) {
+				for (const { name, contents } of overlay) {
+					sv.file(name.replace(KIT_ROUTES, directory.kitRoutes), () => contents);
+				}
 				sv.removeFile(`${sverdle}/+page.server.${language}`);
 
 				// client code cannot import server only modules
@@ -225,14 +227,11 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 
 export default addon;
 
-const SVERDLE_PAGE = 'src/routes/sverdle/+page.svelte';
+const KIT_ROUTES = 'src/routes';
+const SVERDLE_PAGE = `${KIT_ROUTES}/sverdle/+page.svelte`;
 
-/** The browser only Sverdle page, or `undefined` unless the project's route is the untouched original */
-function staticSverdlePage(
-	cwd: string,
-	sverdle: string,
-	language: 'ts' | 'js'
-): string | undefined {
+/** The browser only Sverdle files, or `undefined` unless the project's route is the untouched original */
+function staticSverdle(cwd: string, sverdle: string, language: 'ts' | 'js'): File[] | undefined {
 	const files = ['+page.svelte', `+page.server.${language}`, `words.server.${language}`];
 	if (!files.every((file) => fileExists(cwd, `${sverdle}/${file}`))) return;
 
@@ -240,15 +239,14 @@ function staticSverdlePage(
 	const current = squash(fs.readFileSync(path.resolve(cwd, `${sverdle}/+page.svelte`), 'utf8'));
 
 	for (const types of language === 'ts' ? ['typescript'] : ['checkjs', 'none']) {
-		if (squash(templateFile('files', types)) === current) {
-			return templateFile('adapter-static', types);
-		}
+		const original = templateFiles('files', types).find((file) => file.name === SVERDLE_PAGE);
+		if (squash(original?.contents) === current) return templateFiles('adapter-static', types);
 	}
 }
 
-/** Reads the Sverdle page from one of the demo template's built manifests. */
-function templateFile(manifest: string, types: string): string | undefined {
+/** Reads one of the demo template's built manifests. */
+function templateFiles(manifest: string, types: string): File[] {
 	const file = path.join(dist_dir, 'templates', 'demo', `${manifest}.types=${types}.json`);
 	const files: File[] = JSON.parse(fs.readFileSync(file, 'utf8'));
-	return files.find((file) => file.name.replaceAll('\\', '/') === SVERDLE_PAGE)?.contents;
+	return files.map((file) => ({ ...file, name: file.name.replaceAll('\\', '/') }));
 }

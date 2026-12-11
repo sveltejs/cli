@@ -1,29 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { confetti } from '@neoconfetti/svelte';
-	import { onMount } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { Game } from './game.ts';
 
 	const STORAGE_KEY = 'sverdle';
 
-	// prerendered with an empty board, the saved game is restored once the page loads
-	let game = new Game();
+	let game = new Game(load());
 
 	let data = $state(snapshot());
-
-	// the game stays hidden until the saved game is known so that it is only painted once
-	let pending = $state(true);
-
-	onMount(() => {
-		const saved = load();
-		if (saved) {
-			game = new Game(saved);
-			data = snapshot();
-		}
-
-		pending = false;
-	});
 
 	function snapshot() {
 		return {
@@ -174,13 +159,7 @@
 <form onsubmit={enter}>
 	<a class="how-to-play" href={resolve('/sverdle/how-to-play')}>How to play</a>
 
-	<div
-		class="grid"
-		class:playing={!won}
-		class:shake
-		class:pending
-		onanimationend={() => (shake = false)}
-	>
+	<div class="grid" class:playing={!won} class:shake onanimationend={() => (shake = false)}>
 		{#each Array.from(Array(6).keys()) as row (row)}
 			{const current = $derived(row === i)}
 
@@ -215,9 +194,7 @@
 	</div>
 
 	<div class="controls">
-		{#if pending}
-			<noscript><p>Sverdle needs JavaScript to run</p></noscript>
-		{:else if won || data.answers.length >= 6}
+		{#if won || data.answers.length >= 6}
 			{#if !won && data.answer}
 				<p>the answer was "{data.answer}"</p>
 			{/if}
@@ -307,10 +284,6 @@
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-start;
-	}
-
-	.grid.pending {
-		visibility: hidden;
 	}
 
 	.grid .row {
