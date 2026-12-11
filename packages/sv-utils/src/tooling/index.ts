@@ -111,6 +111,8 @@ export function stripAst<T>(node: T, propsToRemove: string[]): T {
 			delete node[key as keyof T];
 			continue;
 		}
+		// a template element's `value` is its text (`raw`, `cooked`), which esrap prints
+		if (key === 'value' && (node as { type?: unknown }).type === 'TemplateElement') continue;
 
 		const child = node[key];
 		if (child && typeof child === 'object') {
