@@ -1,5 +1,6 @@
 import { defineTemplate, type LanguageType, type Template } from '../core/templates.ts';
 import { create as scaffold } from '../core/scaffold.ts';
+import minimal from './minimal.ts';
 
 export type { File } from '../core/scaffold.ts';
 export type { LanguageType };
@@ -14,6 +15,7 @@ export type TemplateType = 'minimal' | 'demo' | 'library' | 'addon' | 'svelte';
  * (`templates/scripts/generate-templates.js`) iterates this record.
  */
 export const definitions: Record<TemplateType | 'playground', Template> = {
+	minimal,
 	// 'svelte' comes verbatim from create-vite, `package.json` included
 	svelte: defineTemplate({ id: 'svelte', verbatim: true })
 };
