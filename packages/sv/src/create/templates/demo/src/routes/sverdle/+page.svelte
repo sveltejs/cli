@@ -4,6 +4,7 @@
 	import { confetti } from '@neoconfetti/svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { PageProps } from './$types';
+	import { submit } from './submit.ts';
 
 	/**
 	 * @type {import('./$types').PageProps}
@@ -97,17 +98,7 @@
 
 <h1 class="visually-hidden">Sverdle</h1>
 
-<form
-	method="post"
-	action="?/enter"
-	use:enhance={() => {
-		// prevent default callback from resetting the form
-		return async ({ result, update }) => {
-			shake = result.type === 'failure';
-			await update({ reset: false });
-		};
-	}}
->
+<form method="post" action="?/enter" use:enhance={submit((valid) => (shake = !valid))}>
 	<a class="how-to-play" href={resolve('/sverdle/how-to-play')}>How to play</a>
 
 	<div class="grid" class:playing={!won} class:shake onanimationend={() => (shake = false)}>
