@@ -228,18 +228,20 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 export default addon;
 
 const KIT_ROUTES = 'src/routes';
-const SVERDLE_PAGE = `${KIT_ROUTES}/sverdle/+page.svelte`;
 
 /** The browser only Sverdle files, or `undefined` unless the project's route is the untouched original */
 function staticSverdle(cwd: string, sverdle: string, language: 'ts' | 'js'): File[] | undefined {
-	const files = ['+page.svelte', `+page.server.${language}`, `words.server.${language}`];
+	const submit = `submit.${language}`;
+	const files = [submit, `+page.server.${language}`, `words.server.${language}`];
 	if (!files.every((file) => fileExists(cwd, `${sverdle}/${file}`))) return;
 
 	const squash = (content: string | undefined) => content?.replace(/\s+/g, '');
-	const current = squash(fs.readFileSync(path.resolve(cwd, `${sverdle}/+page.svelte`), 'utf8'));
+	const current = squash(fs.readFileSync(path.resolve(cwd, `${sverdle}/${submit}`), 'utf8'));
 
 	for (const types of language === 'ts' ? ['typescript'] : ['checkjs', 'none']) {
-		const original = templateFiles('files', types).find((file) => file.name === SVERDLE_PAGE);
+		const original = templateFiles('files', types).find(
+			(file) => file.name === `${KIT_ROUTES}/sverdle/${submit}`
+		);
 		if (squash(original?.contents) === current) return templateFiles('adapter-static', types);
 	}
 }
