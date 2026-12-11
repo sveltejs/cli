@@ -131,6 +131,13 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 				for (const { name, contents } of overlay) {
 					sv.file(name.replace(KIT_ROUTES, directory.kitRoutes), () => contents);
 				}
+
+				sv.file(
+					`${sverdle}/+page.svelte`,
+					transforms.text(({ content }) =>
+						content.replace(ENHANCE_IMPORT, `import { enhance } from './enhance.${language}';`)
+					)
+				);
 				sv.removeFile(`${sverdle}/+page.server.${language}`);
 
 				// client code cannot import server only modules
@@ -229,26 +236,23 @@ export default addon;
 
 const KIT_ROUTES = 'src/routes';
 
-/** The browser only Sverdle files, or `undefined` unless the project's route is the untouched original */
+const ENHANCE_IMPORT = "import { enhance } from '$app/forms';";
+
+/** The browser only Sverdle files, or `undefined` unless the project's route still works like the original */
 function staticSverdle(cwd: string, sverdle: string, language: 'ts' | 'js'): File[] | undefined {
-	const submit = `submit.${language}`;
-	const files = [submit, `+page.server.${language}`, `words.server.${language}`];
+	const files = ['+page.svelte', `+page.server.${language}`, `words.server.${language}`];
 	if (!files.every((file) => fileExists(cwd, `${sverdle}/${file}`))) return;
 
-	const squash = (content: string | undefined) => content?.replace(/\s+/g, '');
-	const current = squash(fs.readFileSync(path.resolve(cwd, `${sverdle}/${submit}`), 'utf8'));
+	const page = fs.readFileSync(path.resolve(cwd, `${sverdle}/+page.svelte`), 'utf8');
+	const markers = [ENHANCE_IMPORT, 'action="?/enter"', 'formaction="?/restart"', 'name="guess"'];
+	if (!markers.every((marker) => page.includes(marker))) return;
 
-	for (const types of language === 'ts' ? ['typescript'] : ['checkjs', 'none']) {
-		const original = templateFiles('files', types).find(
-			(file) => file.name === `${KIT_ROUTES}/sverdle/${submit}`
-		);
-		if (squash(original?.contents) === current) return templateFiles('adapter-static', types);
-	}
+	const types = language === 'ts' ? 'typescript' : page.includes('@type') ? 'checkjs' : 'none';
+	return templateFiles(types);
 }
 
-/** Reads one of the demo template's built manifests. */
-function templateFiles(manifest: string, types: string): File[] {
-	const file = path.join(dist_dir, 'templates', 'demo', `${manifest}.types=${types}.json`);
+function templateFiles(types: string): File[] {
+	const file = path.join(dist_dir, 'templates', 'demo', `adapter-static.types=${types}.json`);
 	const files: File[] = JSON.parse(fs.readFileSync(file, 'utf8'));
 	return files.map((file) => ({ ...file, name: file.name.replaceAll('\\', '/') }));
 }
