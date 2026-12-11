@@ -12,12 +12,17 @@
 
 	let data = $state(snapshot());
 
+	// the keyboard stays hidden so the prerendered empty board is not mistaken for a new game
+	let pending = $state(true);
+
 	onMount(() => {
 		const saved = load();
-		if (!saved) return;
+		if (saved) {
+			game = new Game(saved);
+			data = snapshot();
+		}
 
-		game = new Game(saved);
-		data = snapshot();
+		pending = false;
 	});
 
 	function snapshot() {
@@ -204,7 +209,9 @@
 	</div>
 
 	<div class="controls">
-		{#if won || data.answers.length >= 6}
+		{#if pending}
+			<noscript><p>Sverdle needs JavaScript to run</p></noscript>
+		{:else if won || data.answers.length >= 6}
 			{#if !won && data.answer}
 				<p>the answer was "{data.answer}"</p>
 			{/if}
