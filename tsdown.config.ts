@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { defineConfig } from 'tsdown';
@@ -143,9 +142,6 @@ export default defineConfig([
 				generate_kit_template(dist_dir);
 				generate_vite_template(dist_dir);
 				generate_addon_content(dist_dir);
-				fs.cpSync('packages/sv/src/templates/playground', path.join(dist_dir, 'playground'), {
-					recursive: true
-				});
 
 				const [green, reset] = ['\x1b[32m', '\x1b[0m'];
 				console.log(

@@ -28,14 +28,13 @@ import {
 	packageManagerPrompt
 } from '../core/package-manager.ts';
 import { createWorkspace, type Workspace } from '../core/workspace.ts';
-import { create as createKit, getTemplates } from '../templates/index.ts';
 import {
-	detectPlaygroundDependencies,
-	downloadPlaygroundData,
-	parsePlaygroundUrl,
-	setupPlaygroundProject,
-	validatePlaygroundUrl
-} from '../templates/playground.ts';
+	applyTemplate,
+	create as createKit,
+	getTemplate,
+	getTemplates
+} from '../templates/index.ts';
+import { validatePlaygroundUrl } from '../templates/playground.ts';
 import type { LanguageType, TemplateType } from '../templates/types.ts';
 import { dist_dir } from '../templates/utils.ts';
 import {
@@ -371,7 +370,12 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	});
 
 	if (options.fromPlayground) {
-		await createProjectFromPlayground(options.fromPlayground, projectPath);
+		await applyTemplate({
+			template: getTemplate('playground'),
+			cwd: projectPath,
+			types: language,
+			args: { url: options.fromPlayground }
+		});
 	}
 
 	p.log.success('Project created');
@@ -453,39 +457,6 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	}
 
 	return { directory: projectPath, addOnNextSteps, packageManager, depsInstalled };
-}
-
-async function createProjectFromPlayground(url: string, cwd: string): Promise<void> {
-	const urlData = parsePlaygroundUrl(url);
-	const playground = await downloadPlaygroundData(urlData);
-
-	// Detect external dependencies and ask for confirmation
-	const dependencies = detectPlaygroundDependencies(playground.files);
-	const installDependencies = await confirmExternalDependencies(Array.from(dependencies.keys()));
-
-	setupPlaygroundProject(url, playground, cwd, installDependencies);
-}
-
-async function confirmExternalDependencies(dependencies: string[]): Promise<boolean> {
-	if (dependencies.length === 0) return false;
-
-	const dependencyList = dependencies.map(color.warning).join(', ');
-	p.log.warn(
-		`The following external dependencies were found in the playground:\n\n${dependencyList}`
-	);
-
-	const message = 'Do you want to install these external dependencies?';
-	common.assertPrompt(message, 'Rerun interactively to choose whether to install them.');
-	const installDeps = await p.confirm({
-		message,
-		initialValue: false
-	});
-	if (p.isCancel(installDeps)) {
-		p.cancel('Operation cancelled.');
-		process.exit(0);
-	}
-
-	return installDeps;
 }
 
 interface CreateVirtualWorkspaceOptions {
