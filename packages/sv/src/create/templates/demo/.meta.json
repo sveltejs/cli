@@ -1,4 +1,5 @@
 {
 	"title": "SvelteKit demo",
-	"description": "showcase app with a word guessing game that works without JavaScript"
+	"description": "showcase app with a word guessing game that works without JavaScript",
+	"extends": "minimal"
 }
