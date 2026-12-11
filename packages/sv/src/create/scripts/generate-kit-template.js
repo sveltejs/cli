@@ -183,10 +183,11 @@ export async function generate_kit_template(dist) {
 						/** @type {string} */ attrs,
 						/** @type {string} */ typescript
 					) => {
-						const transformed = strip_typescript(typescript);
-
-						const contents = (await format('file.js', transformed, oxfmtConfig)).code
+						const stripped = strip_typescript(typescript);
+						const { code: formatted } = await format('file.js', stripped, oxfmtConfig);
+						const contents = formatted
 							.trim()
+							// indent each line so it sits correctly inside <script>
 							.replace(/^(.)/gm, '\t$1');
 
 						return `<script${attrs.replace(' lang="ts"', '')}>\n${contents}\n</script>`;
