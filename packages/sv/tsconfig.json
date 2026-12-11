@@ -1,6 +1,6 @@
 {
 	"extends": "../../tsconfig.json",
-	"include": ["bin.ts", "src/**/*.ts"],
+	"include": ["bin.ts", "src/**/*.ts", "src/**/*.js"],
 	"exclude": [
 		"dist/**",
 		"src/create/templates/**",
