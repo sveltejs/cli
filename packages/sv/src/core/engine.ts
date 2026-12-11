@@ -84,12 +84,19 @@ export type OptionMap<Addons extends AddonMap> = {
 	[Id in Addons[keyof Addons]['id']]: Partial<OptionValues<AddonById<Addons, Id>['options']>>;
 };
 
+/** public result of `add()` - internal-only details (e.g. the reloaded workspace) are omitted */
+export type AddResult = {
+	filesToFormat: string[];
+	status: Record<string, string[] | 'success'>;
+	installNeeded: boolean;
+};
+
 export async function add<Addons extends AddonMap>({
 	addons,
 	cwd,
 	options,
 	packageManager = 'npm'
-}: InstallOptions<Addons>): Promise<ReturnType<typeof applyAddons>> {
+}: InstallOptions<Addons>): Promise<AddResult> {
 	const workspace = await createWorkspace({ cwd, packageManager });
 
 	// Create LoadedAddon objects for the programmatic API
@@ -117,6 +124,8 @@ export async function applyAddons({
 	filesToFormat: string[];
 	status: Record<string, string[] | 'success'>;
 	installNeeded: boolean;
+	/** workspace reloaded after all add-ons ran, reflecting changes they made (e.g. added dependencies) */
+	finalWorkspace: Workspace;
 }> {
 	const filesToFormat = new Set<string>();
 	const status: Record<string, string[] | 'success'> = {};
@@ -168,10 +177,17 @@ export async function applyAddons({
 		}
 	}
 
+	// reload workspace, as the add-ons might have changed it (e.g. added dependencies)
+	const finalWorkspace =
+		ordered.length > 0
+			? await createWorkspace({ cwd: workspace.cwd, packageManager: workspace.packageManager })
+			: workspace;
+
 	return {
 		filesToFormat: Array.from(filesToFormat),
 		status,
-		installNeeded
+		installNeeded,
+		finalWorkspace
 	};
 }
 
