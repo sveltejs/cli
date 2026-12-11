@@ -60,6 +60,12 @@ describe('cli', () => {
 			]
 		},
 		{
+			projectName: 'create-demo-static',
+			template: 'demo',
+			args: ['--add', 'sveltekit-adapter=adapter:static'],
+			snapshot: false
+		},
+		{
 			projectName: '@my-org/sv',
 			template: 'addon',
 			args: ['--addon-name', '@my-org/sv']
@@ -236,6 +242,20 @@ describe('cli', () => {
 				expect(read('src/lib/server/db/index.ts')).toContain("from '$app/env/private'");
 				expect(read('src/lib/server/auth.ts')).toContain("from '$app/env/private'");
 				expect(read('src/lib/server/db/index.ts')).not.toContain('$env/dynamic/private');
+			}
+
+			if (projectName === 'create-demo-static') {
+				const read = (p: string) => fs.readFileSync(path.resolve(projectPath, p), 'utf-8');
+				const exists = (p: string) => fs.existsSync(path.resolve(projectPath, p));
+				expect(exists('src/routes/sverdle/+page.server.ts')).toBe(false);
+				expect(exists('src/routes/sverdle/words.server.ts')).toBe(false);
+				expect(exists('src/routes/sverdle/words.ts')).toBe(true);
+				expect(read('src/routes/sverdle/game.ts')).toContain("from './words.ts'");
+				expect(read('src/routes/sverdle/+page.svelte')).toContain('localStorage');
+				expect(read('src/routes/sverdle/+page.svelte')).not.toContain('$app/forms');
+				expect(read('src/routes/sverdle/how-to-play/+page.svelte')).not.toContain('on the server');
+				expect(read('src/routes/about/+page.svelte')).not.toContain('JavaScript disabled');
+				expect(read('src/routes/+layout.ts')).toContain('export const prerender = true');
 			}
 
 			if (template === 'addon') {

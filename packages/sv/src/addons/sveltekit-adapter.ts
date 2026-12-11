@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
 	color,
 	fileExists,
@@ -8,6 +10,8 @@ import {
 } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions } from '../core/options.ts';
+import type { File } from '../create/index.ts';
+import { dist_dir } from '../create/utils.ts';
 import { addToTypeConfigInclude, addToTypeConfigType, getNodeTypesVersion } from './common.ts';
 import { ADDON_IDS } from './ids.ts';
 
@@ -119,6 +123,53 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 					});
 				})
 			);
+
+			// form actions cannot be prerendered so an untouched sverdle is swapped for a browser only one
+			const sverdle = `${directory.kitRoutes}/sverdle`;
+			const page = staticSverdlePage(cwd, sverdle, language);
+			if (page) {
+				sv.file(`${sverdle}/+page.svelte`, () => page);
+				sv.removeFile(`${sverdle}/+page.server.${language}`);
+
+				// client code cannot import server only modules
+				const words = fs.readFileSync(
+					path.resolve(cwd, `${sverdle}/words.server.${language}`),
+					'utf8'
+				);
+				sv.file(`${sverdle}/words.${language}`, () => words);
+				sv.removeFile(`${sverdle}/words.server.${language}`);
+
+				sv.file(
+					`${sverdle}/game.${language}`,
+					transforms.text(({ content }) =>
+						content
+							.replace('./words.server.', './words.')
+							.replace("from the player's cookie", "from the player's saved game")
+							.replace('so it can be set as a cookie', 'so it can be saved in the browser')
+					)
+				);
+
+				// both pages describe the server rendered game
+				const reword = (file: string, pattern: RegExp, replacement: string) => {
+					if (!fileExists(cwd, file)) return;
+					sv.file(
+						file,
+						transforms.text(({ content }) =>
+							pattern.test(content) ? content.replace(pattern, replacement) : false
+						)
+					);
+				};
+				reword(
+					`${sverdle}/how-to-play/+page.svelte`,
+					/Unlike the original Wordle, Sverdle runs on the server[^]*?JavaScript disabled!/,
+					'This version of Sverdle runs entirely in the browser, and saves your progress so that\n\t\tyou can pick up where you left off.'
+				);
+				reword(
+					`${directory.kitRoutes}/about/+page.svelte`,
+					/page illustrates SvelteKit's data loading and form\s+handling\.\s+Try using it with JavaScript disabled!/,
+					'page is a game that runs entirely in the browser.'
+				);
+			}
 		}
 
 		// removes the previously installed adapter
@@ -153,7 +204,7 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 			});
 		}
 	},
-	nextSteps({ options, packageManager, cwd, directory }) {
+	nextSteps({ options, packageManager, cwd, directory, language }) {
 		const steps: string[] = [];
 		if (options.adapter === 'cloudflare') {
 			steps.push(
@@ -162,7 +213,7 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 		}
 		if (
 			options.adapter === 'static' &&
-			fileExists(cwd, `${directory.kitRoutes}/sverdle/+page.svelte`)
+			fileExists(cwd, `${directory.kitRoutes}/sverdle/+page.server.${language}`)
 		) {
 			steps.push(
 				`The ${color.route('/sverdle')} demo uses server-side form actions and won't work with the static adapter — remove the route or make it client-side only`
@@ -173,3 +224,31 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 });
 
 export default addon;
+
+const SVERDLE_PAGE = 'src/routes/sverdle/+page.svelte';
+
+/** The browser only Sverdle page, or `undefined` unless the project's route is the untouched original */
+function staticSverdlePage(
+	cwd: string,
+	sverdle: string,
+	language: 'ts' | 'js'
+): string | undefined {
+	const files = ['+page.svelte', `+page.server.${language}`, `words.server.${language}`];
+	if (!files.every((file) => fileExists(cwd, `${sverdle}/${file}`))) return;
+
+	const squash = (content: string | undefined) => content?.replace(/\s+/g, '');
+	const current = squash(fs.readFileSync(path.resolve(cwd, `${sverdle}/+page.svelte`), 'utf8'));
+
+	for (const types of language === 'ts' ? ['typescript'] : ['checkjs', 'none']) {
+		if (squash(templateFile('files', types)) === current) {
+			return templateFile('adapter-static', types);
+		}
+	}
+}
+
+/** Reads the Sverdle page from one of the demo template's built manifests. */
+function templateFile(manifest: string, types: string): string | undefined {
+	const file = path.join(dist_dir, 'templates', 'demo', `${manifest}.types=${types}.json`);
+	const files: File[] = JSON.parse(fs.readFileSync(file, 'utf8'));
+	return files.find((file) => file.name.replaceAll('\\', '/') === SVERDLE_PAGE)?.contents;
+}
