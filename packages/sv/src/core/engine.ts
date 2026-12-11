@@ -22,10 +22,12 @@ import {
 	type AddonAnswers,
 	type AddonDefinition,
 	type FileEdit,
+	type LanguageType,
 	type LoadedAddon,
 	type OptionValues,
 	type SetupResult,
-	type SvApi
+	type SvApi,
+	type Template
 } from './config.ts';
 import { TESTING } from './env.ts';
 import type { Question } from './options.ts';
@@ -107,6 +109,75 @@ export async function add<Addons extends AddonMap>({
 	const setupResults = await setupAddons(loadedAddons, workspace, options);
 
 	return await applyAddons({ loadedAddons, workspace, options, setupResults });
+}
+
+export type ApplyTemplateOptions = {
+	template: Template;
+	cwd: string;
+	/** The language variant the project is created with. */
+	types: LanguageType;
+	/** Extra input passed to the template's `run` context. */
+	input?: Record<string, unknown>;
+	packageManager?: AgentName;
+};
+
+export type ApplyTemplateResult = {
+	filesToFormat: string[];
+	installNeeded: boolean;
+};
+
+/**
+ * Runs a template on a created project: the template gets the `sv` API like
+ * add-ons do, and its `sv.dependency`/`sv.devDependency` calls are written to
+ * the project's `package.json` afterwards.
+ */
+export async function applyTemplate({
+	template,
+	cwd,
+	types,
+	input = {},
+	packageManager
+}: ApplyTemplateOptions): Promise<ApplyTemplateResult> {
+	// static templates have neither dependencies nor `run` — nothing to apply
+	if (!template.run && !template.dependencies && !template.devDependencies) {
+		return { filesToFormat: [], installNeeded: false };
+	}
+
+	const workspace = await createWorkspace({ cwd, packageManager });
+	const { sv, finalize } = prepareSvApi(workspace);
+
+	// apply the template's declared dependencies first, so a `run` that edits
+	// `package.json` sees the final dependency state
+	let installNeeded = false;
+	const declared: Array<{ pkg: string; version: string; dev: boolean }> = [
+		...Object.entries(template.dependencies ?? {}).map(([pkg, version]) => ({
+			pkg,
+			version,
+			dev: false
+		})),
+		...Object.entries(template.devDependencies ?? {}).map(([pkg, version]) => ({
+			pkg,
+			version,
+			dev: true
+		}))
+	];
+	if (declared.length > 0) {
+		installNeeded = updatePackages(declared, sv).installNeeded;
+	}
+
+	if (template.run) {
+		try {
+			await template.run({ ...workspace, types, input, sv });
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			throw new Error(`Template '${template.id}' failed during run: ${msg}`, { cause: err });
+		}
+	}
+
+	const finalized = finalize();
+	installNeeded ||= finalized.installNeeded;
+
+	return { filesToFormat: Array.from(finalized.modifiedFiles), installNeeded };
 }
 
 export type ApplyAddonOptions = {

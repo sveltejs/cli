@@ -5,7 +5,7 @@ import * as find from 'empathic/find';
 import { exec } from 'tinyexec';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { createProject } from '../../cli/create.ts';
-import { type LanguageType, type TemplateType } from '../index.ts';
+import { type LanguageType, templates } from '../index.ts';
 
 /**
  * The CLI prints through clack, which writes directly to `process.stdout`.
@@ -39,7 +39,6 @@ async function silenceOutput<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const ROOT = path.dirname(find.up('pnpm-workspace.yaml', { cwd: import.meta.dirname })!);
-const TEMPLATES_DIR = path.resolve(ROOT, 'packages', 'sv', 'src', 'create', 'templates');
 const TEST_DIR = path.resolve(ROOT, 'packages', 'sv', '.test-output', 'create');
 
 // prepare test pnpm workspace
@@ -66,11 +65,9 @@ beforeAll(async () => {
  */
 const project_test_map = new Map<string, Array<[string, () => Promise<void>]>>();
 
-const templates = fs.readdirSync(TEMPLATES_DIR) as TemplateType[];
+const templatesUnderTest = templates.map((t) => t.name).filter((t) => t !== 'addon');
 
-for (const template of templates.filter((t) => t !== 'addon')) {
-	if (template[0] === '.') continue;
-
+for (const template of templatesUnderTest) {
 	for (const types of ['checkjs', 'typescript', 'none'] as LanguageType[]) {
 		const project = `${template}-${types}`;
 		const cwd = path.join(TEST_DIR, project);

@@ -3,8 +3,10 @@
 	"include": ["bin.ts", "src/**/*.ts", "src/**/*.js"],
 	"exclude": [
 		"dist/**",
-		"src/create/templates/**",
-		"src/create/playground/**",
+		"src/templates/minimal/**",
+		"src/templates/demo/**",
+		"src/templates/addon/**",
+		"src/templates/playground/**",
 		"src/cli/tests/snapshots/**",
 		"src/migrate/migrations/**/tests/**"
 	]

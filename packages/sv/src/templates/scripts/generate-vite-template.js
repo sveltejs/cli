@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { mkdirp } from '../utils.ts';
+import { mkdirp } from '../../core/dist.ts';
 
 /** @import { File, LanguageType } from '../index.ts' */
 

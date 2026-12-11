@@ -1,11 +1,10 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { defineConfig } from 'tsdown';
-import { generate_addon_content } from './packages/sv/src/create/scripts/generate-addon-template.js';
-import { generate_kit_template } from './packages/sv/src/create/scripts/generate-kit-template.js';
-import { generate_vite_template } from './packages/sv/src/create/scripts/generate-vite-template.js';
-import { dist_dir, mkdirp } from './packages/sv/src/create/utils.ts';
+import { generate_addon_content } from './packages/sv/src/addons/scripts/generate-content.js';
+import { dist_dir, mkdirp } from './packages/sv/src/core/dist.ts';
+import { generate_templates } from './packages/sv/src/templates/scripts/generate-templates.js';
+import { generate_vite_template } from './packages/sv/src/templates/scripts/generate-vite-template.js';
 
 /**
  * Throwaway output dir for the single-entry DTS builds that feed
@@ -133,8 +132,21 @@ export default defineConfig([
 			}
 		},
 		hooks: {
-			async 'build:before'() {
-				await generate_cli_templates();
+			'build:before'() {
+				const start = performance.now();
+
+				// where the runtime code — bundled CLI, published package and plain
+				// source/vitest runs alike — resolves templates/addons via `pkg_root
+				mkdirp(dist_dir);
+
+				generate_templates(dist_dir);
+				generate_vite_template(dist_dir);
+				generate_addon_content(dist_dir);
+
+				const [green, reset] = ['\x1b[32m', '\x1b[0m'];
+				console.log(
+					`${green}✔${reset} Templates built in ${Math.round(performance.now() - start)}ms`
+				);
 			}
 		}
 	},
@@ -268,21 +280,3 @@ export default defineConfig([
 		deps: svUtilsDtsDeps
 	}
 ]);
-
-export async function generate_cli_templates() {
-	const start = performance.now();
-
-	// where the runtime code — bundled CLI, published package and plain
-	// source/vitest runs alike — resolves templates/addons via `pkg_root
-	mkdirp(dist_dir);
-
-	await generate_kit_template(dist_dir);
-	generate_vite_template(dist_dir);
-	generate_addon_content(dist_dir);
-	fs.cpSync('packages/sv/src/create/playground', path.join(dist_dir, 'playground'), {
-		recursive: true
-	});
-
-	const [green, reset] = ['\x1b[32m', '\x1b[0m'];
-	console.log(`${green}✔${reset} Templates built in ${Math.round(performance.now() - start)}ms`);
-}

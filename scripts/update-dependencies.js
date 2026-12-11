@@ -42,6 +42,41 @@ async function updateSourceDependencies(sourceDir) {
 }
 
 /**
+ * Template definitions declare their dependencies on `base` as
+ * `dependencies`/`devDependencies` records (and playground adds dynamic
+ * `sv.dependency` calls), so they get the same treatment as add-on files.
+ */
+async function updateTemplateDependencies() {
+	const templatesBasePath = path.resolve('packages', 'sv', 'src', 'templates');
+	const templateFiles = fs
+		.readdirSync(templatesBasePath, { withFileTypes: true })
+		.filter((item) => item.isFile())
+		.map((item) => item.name)
+		.filter((x) => x.endsWith('.ts'));
+
+	for (const templateFile of templateFiles) {
+		const filePath = `${templatesBasePath}/${templateFile}`;
+
+		console.log(`Checking deps for ${styleText(['cyanBright', 'bold'], templateFile)} template`);
+
+		let content = fs.readFileSync(filePath, { encoding: 'utf8' });
+
+		// regex to extract package name and version from `sv.dependency` and `sv.devDependency`
+		const svDepRegex = /sv\.(?:dependency|devDependency)\('([^']+)',\s*'([^']+)'\)/g;
+		// regex to extract from the `dependencies`/`devDependencies` records: `{ 'package': '^1.0.0' }`
+		const depsRecordRegex = /'([^']+)':\s*'(\^\d[^']*)'/g;
+
+		const svDepMatches = Array.from(content.matchAll(svDepRegex));
+		const depsRecordMatches = Array.from(content.matchAll(depsRecordRegex));
+
+		content = await replaceDeps(content, svDepMatches);
+		content = await replaceDeps(content, depsRecordMatches);
+
+		fs.writeFileSync(filePath, content);
+	}
+}
+
+/**
  * Replaces the matched versions with their latest.
  * @param {string} content
  * @param {RegExpExecArray[]} matches
@@ -204,9 +239,10 @@ async function fetchGitHubDir(repo, dir, dest) {
 async function main() {
 	await updateSourceDependencies('addons');
 	await updateSourceDependencies('core');
+	await updateTemplateDependencies();
 
 	// Update template package.json files
-	await updatePackageFiles('packages/sv/src/create/templates', 'package.json', 'template');
+	await updatePackageFiles('packages/sv/src/templates', 'package.json', 'template');
 
 	const aiToolsBase = path.resolve('packages', 'sv', 'src', 'addons', 'ai-tools');
 	const aiToolsRepo = 'sveltejs/ai-tools';

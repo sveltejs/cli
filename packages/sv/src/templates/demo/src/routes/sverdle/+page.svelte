@@ -60,9 +60,8 @@
 	 */
 	function update(event: MouseEvent) {
 		event.preventDefault();
-		const key = /** @type {HTMLButtonElement} */ ((event.target as HTMLButtonElement)).getAttribute(
-			'data-key'
-		);
+		const key =
+			event.target instanceof HTMLButtonElement ? event.target.getAttribute('data-key') : null;
 
 		if (key === 'backspace') {
 			currentGuess = currentGuess.slice(0, -1);
