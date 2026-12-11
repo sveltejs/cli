@@ -135,7 +135,7 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 				sv.file(
 					`${sverdle}/+page.svelte`,
 					transforms.text(({ content }) =>
-						content.replace(ENHANCE_IMPORT, `import { enhance } from './browser.${language}';`)
+						content.replace(ENHANCE_IMPORT, `import { enhance } from './actions.${language}';`)
 					)
 				);
 				sv.removeFile(`${sverdle}/+page.server.${language}`);

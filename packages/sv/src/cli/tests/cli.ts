@@ -251,8 +251,8 @@ describe('cli', () => {
 				expect(exists('src/routes/sverdle/words.server.ts')).toBe(false);
 				expect(exists('src/routes/sverdle/words.ts')).toBe(true);
 				expect(read('src/routes/sverdle/game.ts')).toContain("from './words.ts'");
-				expect(read('src/routes/sverdle/browser.ts')).toContain('localStorage');
-				expect(read('src/routes/sverdle/+page.svelte')).toContain("from './browser.ts'");
+				expect(read('src/routes/sverdle/actions.ts')).toContain('localStorage');
+				expect(read('src/routes/sverdle/+page.svelte')).toContain("from './actions.ts'");
 				expect(read('src/routes/sverdle/+page.ts')).toContain('export const ssr = false');
 				expect(read('src/routes/sverdle/how-to-play/+page.svelte')).not.toContain('on the server');
 				expect(read('src/routes/about/+page.svelte')).not.toContain('JavaScript disabled');

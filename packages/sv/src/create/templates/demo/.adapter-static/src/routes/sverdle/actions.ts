@@ -36,28 +36,33 @@ function write(value: string | null) {
 }
 
 /**
- * Play the move that a form action would have handled on a server.
- * Returns true if the move was valid, false otherwise
- * @param {URL} action
- * @param {FormData} formData
+ * These stand in for the form actions a server would run.
+ * Each returns true if the move was valid, false otherwise
+ * @type {Record<string, (formData: FormData) => boolean>}
  */
-function play(action: URL, formData: FormData) {
-	if (action.search === '?/restart') {
+const actions: Record<string, (formData: FormData) => boolean> = {
+	/**
+	 * Modify game state in reaction to a guessed word
+	 */
+	enter(formData) {
+		const guess = /** @type {string[]} */ (formData.getAll('guess') as string[]);
+		const valid = current().enter(guess);
+		if (valid) write(current().toString());
+
+		return valid;
+	},
+
+	restart() {
 		game = new Game();
 		write(null);
+
 		return true;
 	}
-
-	const guess = /** @type {string[]} */ (formData.getAll('guess') as string[]);
-	const valid = current().enter(guess);
-	if (valid) write(current().toString());
-
-	return valid;
-}
+};
 
 /**
  * Stands in for `enhance` from `$app/forms`. There is no server to send
- * the form to, so the move is played in the browser instead
+ * the form to, so its action runs in the browser instead
  * @param {HTMLFormElement} form
  * @param {import('$app/forms').SubmitFunction} submit
  */
@@ -84,7 +89,8 @@ export function enhance(form: HTMLFormElement, submit: SubmitFunction) {
 			cancel: () => {}
 		});
 
-		const valid = play(input.action, input.formData);
+		const name = input.action.search.replace('?/', '');
+		const valid = actions[name](input.formData);
 
 		await callback?.({
 			...input,
