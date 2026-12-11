@@ -378,11 +378,13 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	let argsFormattedAddons: string[] = [];
 	let addOnSuccessfulAddons: LoadedAddon[] = [];
 	let addonSetupResults: Record<string, SetupResult> = {};
+	let finalWorkspace: Workspace | undefined;
 	if (loadedAddons.length > 0) {
 		const {
 			argsFormattedAddons: argsFormatted,
 			successfulAddons,
-			setupResults
+			setupResults,
+			finalWorkspace: addonFinalWorkspace
 		} = await runAddonsApply({
 			answers,
 			options: {
@@ -401,6 +403,7 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 		argsFormattedAddons = argsFormatted;
 		addOnSuccessfulAddons = successfulAddons;
 		addonSetupResults = setupResults;
+		finalWorkspace = addonFinalWorkspace;
 	}
 
 	// Build args for next time based on non-default options
@@ -421,7 +424,12 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 
 	common.updateAgent(directory, language, packageManager ?? 'npm', loadedAddons);
 
-	const addOnNextSteps = getNextSteps(addOnSuccessfulAddons, workspace, answers, addonSetupResults);
+	const addOnNextSteps = getNextSteps(
+		addOnSuccessfulAddons,
+		finalWorkspace ?? workspace,
+		answers,
+		addonSetupResults
+	);
 
 	addEngineStrict({ cwd: projectPath, packageManager });
 	addAllowBuilds({ cwd: projectPath, packageManager, packages: ['esbuild'] });

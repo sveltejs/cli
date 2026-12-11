@@ -831,6 +831,7 @@ export async function runAddonsApply({
 	argsFormattedAddons: string[];
 	successfulAddons: LoadedAddon[];
 	setupResults: Record<string, SetupResult>;
+	finalWorkspace: Workspace;
 }> {
 	// re-running setup could change the dependency graph resolved while prompting
 	const missingSetups = loadedAddons.filter((a) => !setupResults?.[a.addon.id]);
@@ -845,10 +846,11 @@ export async function runAddonsApply({
 			nextSteps: [],
 			argsFormattedAddons: [],
 			successfulAddons: [],
-			setupResults: {}
+			setupResults: {},
+			finalWorkspace: workspace
 		};
 
-	const { status, installNeeded } = await applyAddons({
+	const { status, installNeeded, finalWorkspace } = await applyAddons({
 		loadedAddons,
 		workspace,
 		setupResults,
@@ -951,19 +953,20 @@ export async function runAddonsApply({
 	let depsInstalled = false;
 	if (packageManager) {
 		workspace.packageManager = packageManager;
+		finalWorkspace.packageManager = packageManager;
 		if (options.install) depsInstalled = await installDependencies(packageManager, options.cwd);
 	}
 
 	await formatFiles({ cwd: options.cwd });
 
-	const nextSteps = getNextSteps(successfulAddons, workspace, answers, setupResults);
+	const nextSteps = getNextSteps(successfulAddons, finalWorkspace, answers, setupResults);
 	if (packageManager && !depsInstalled && installNeeded) {
 		nextSteps.unshift(
 			`Install ${color.command(packageManager)}, then run ${color.command(resolveCommandArray(packageManager, 'install', []))}`
 		);
 	}
 
-	return { nextSteps, argsFormattedAddons, successfulAddons, setupResults };
+	return { nextSteps, argsFormattedAddons, successfulAddons, setupResults, finalWorkspace };
 }
 
 export function getNextSteps(
