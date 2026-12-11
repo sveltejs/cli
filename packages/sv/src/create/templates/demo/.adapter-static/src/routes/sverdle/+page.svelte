@@ -12,7 +12,7 @@
 
 	let data = $state(snapshot());
 
-	// the keyboard stays hidden so the prerendered empty board is not mistaken for a new game
+	// the game stays hidden until the saved game is known so that it is only painted once
 	let pending = $state(true);
 
 	onMount(() => {
@@ -174,7 +174,13 @@
 <form onsubmit={enter}>
 	<a class="how-to-play" href={resolve('/sverdle/how-to-play')}>How to play</a>
 
-	<div class="grid" class:playing={!won} class:shake onanimationend={() => (shake = false)}>
+	<div
+		class="grid"
+		class:playing={!won}
+		class:shake
+		class:pending
+		onanimationend={() => (shake = false)}
+	>
 		{#each Array.from(Array(6).keys()) as row (row)}
 			{const current = $derived(row === i)}
 
@@ -301,6 +307,10 @@
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-start;
+	}
+
+	.grid.pending {
+		visibility: hidden;
 	}
 
 	.grid .row {
