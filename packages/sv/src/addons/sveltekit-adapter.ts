@@ -171,12 +171,20 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 				reword(
 					`${sverdle}/how-to-play/+page.svelte`,
 					/Unlike the original Wordle, Sverdle runs on the server[^]*?JavaScript disabled!/,
-					'This version of Sverdle runs entirely in the browser, and saves your progress so that\n\t\tyou can pick up where you left off.'
+					[
+						'Like the original Wordle, this version of Sverdle runs in the browser instead of on a server,',
+						'so it can be hosted anywhere as static files. It saves your game to <code>localStorage</code>,',
+						'meaning you can close the tab and pick up where you left off. It also means the answer is in',
+						'the page for anyone determined enough to look!'
+					].join('\n\t\t')
 				);
 				reword(
 					`${directory.kitRoutes}/about/+page.svelte`,
 					/page illustrates SvelteKit's data loading and form\s+handling\.\s+Try using it with JavaScript disabled!/,
-					'page is a game that runs entirely in the browser.'
+					[
+						'page illustrates how a SvelteKit page can load its data and',
+						'handle its form in the browser, with no server involved.'
+					].join('\n\t\t')
 				);
 			}
 		}
