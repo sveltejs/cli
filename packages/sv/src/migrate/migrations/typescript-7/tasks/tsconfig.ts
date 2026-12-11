@@ -31,10 +31,13 @@ export default defineMigrationTask({
 		if (targetConfigs.length === 0) return;
 
 		const hasTsrs = Boolean(dependencyVersion('tsrs'));
-		const srcGlob = `${directory.src.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '')}/**/*`;
+		const sourceDirectory = path.resolve(cwd, directory.src.replaceAll('\\', '/'));
 
 		for (const configPath of targetConfigs) {
 			if (hasSvelteContentMapper(configPath)) continue;
+
+			const relativeSource = path.relative(path.dirname(configPath), sourceDirectory);
+			const srcGlob = path.posix.join(relativeSource.replaceAll('\\', '/'), '**/*');
 
 			sv.file(
 				// `typeConfig` is resolved by walking up from `cwd`, so it can sit outside the project

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import {
 	js,
 	resolveHooksTypesFrom,
@@ -58,6 +59,16 @@ export function readKitFileSettings(
 	const filesProp = js.object.findProperty(kit, { name: 'files' });
 	if (!filesProp || filesProp.value.type !== 'ObjectExpression') return settings;
 	const files = filesProp.value;
+
+	const src = getStringProperty(files, 'src');
+	if (src !== undefined) {
+		const source = normalizeDirPath(src);
+		settings.routesPath = path.posix.join(source, 'routes');
+		settings.paramsPath = path.posix.join(source, 'params');
+		settings.serverHooksPath = path.posix.join(source, 'hooks.server');
+		settings.clientHooksPath = path.posix.join(source, 'hooks.client');
+		settings.universalHooksPath = path.posix.join(source, 'hooks');
+	}
 
 	const routes = getStringProperty(files, 'routes');
 	if (routes) settings.routesPath = normalizeDirPath(routes);

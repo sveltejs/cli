@@ -7,7 +7,7 @@ import { prepareSvApi } from '../../../core/engine.ts';
 import { createWorkspace } from '../../../core/workspace.ts';
 import type { TaskWithOptions } from '../../index.ts';
 import typescript7Migration from './index.ts';
-import { readKitFileSettings } from './tasks/add-types.ts';
+import addTypesTask, { readKitFileSettings } from './tasks/add-types.ts';
 import {
 	addTypesToFile,
 	classifyKitFile,
@@ -715,6 +715,26 @@ export function load(event) {
 });
 
 describe('readKitFileSettings', () => {
+	test.each([
+		['source', 'source/'],
+		['', ''],
+		['.', ''],
+		['./', '']
+	])('resolves default paths relative to files.src %s', async (src, prefix) => {
+		await withTempProject(
+			{ 'svelte.config.js': `export default { kit: { files: { src: '${src}' } } };` },
+			(cwd) => {
+				expect(readKitFileSettings(cwd)).toEqual({
+					routesPath: `${prefix}routes`,
+					paramsPath: `${prefix}params`,
+					serverHooksPath: `${prefix}hooks.server`,
+					clientHooksPath: `${prefix}hooks.client`,
+					universalHooksPath: `${prefix}hooks`
+				});
+			}
+		)();
+	});
+
 	test('reads custom kit.files paths from svelte.config.js', () => {
 		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-add-types-'));
 		try {
@@ -723,6 +743,7 @@ describe('readKitFileSettings', () => {
 				`export default {
 	kit: {
 		files: {
+			src: 'source',
 			routes: 'app/routes',
 			params: 'app/params',
 			hooks: {
@@ -1132,6 +1153,121 @@ describe('package-json task', () => {
 });
 
 describe('tsconfig task', () => {
+	test.each(['src', 'source'])(
+		'anchors mapper globs to nested referenced configs for %s',
+		async (src) => {
+			await withTempProject(
+				{
+					'package.json': JSON.stringify({ devDependencies: { '@sveltejs/kit': '^3.5.0' } }),
+					'vite.config.js': `import { sveltekit } from '@sveltejs/kit/vite';
+export default { plugins: [sveltekit({ files: { src: '${src}' } })] };`,
+					'tsconfig.json': JSON.stringify({
+						files: [],
+						references: [{ path: './config/web.json' }, { path: './config/node.json' }]
+					}),
+					'config/web.json': JSON.stringify({ include: [`../${src}/**/*.svelte`] }),
+					'config/node.json': JSON.stringify({ include: ['../vite.config.js'] })
+				},
+				async (cwd) => {
+					expect(await runTasks(cwd, [tsconfigTask])).toEqual(new Set(['config/web.json']));
+					expect(JSON.parse(fs.readFileSync(path.join(cwd, 'config/web.json'), 'utf8'))).toEqual({
+						include: [`../${src}/**/*.svelte`],
+						contentMappers: [
+							{ package: '@sveltejs/ts-content-mapper', include: [`../${src}/**/*`] }
+						]
+					});
+				}
+			)();
+		}
+	);
+
+	test(
+		'anchors mapper globs to a parent tsconfig discovered from a nested project',
+		withTempProject(
+			{
+				'tsconfig.json': JSON.stringify({ include: ['app/source'] }),
+				'app/package.json': JSON.stringify({ devDependencies: { '@sveltejs/kit': '^3.5.0' } }),
+				'app/vite.config.js': `import { sveltekit } from '@sveltejs/kit/vite';
+export default { plugins: [sveltekit({ files: { src: 'source' } })] };`
+			},
+			async (cwd) => {
+				expect(await runTasks(path.join(cwd, 'app'), [tsconfigTask])).toEqual(
+					new Set(['../tsconfig.json'])
+				);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
+					include: ['app/source'],
+					contentMappers: [{ package: '@sveltejs/ts-content-mapper', include: ['app/source/**/*'] }]
+				});
+			}
+		)
+	);
+
+	test.each(['', '.', './'])('supports the project root as files.src %j', async (src) => {
+		await withTempProject(
+			{
+				'package.json': JSON.stringify({ devDependencies: { '@sveltejs/kit': '^3.5.0' } }),
+				'svelte.config.js': `export default { kit: { files: { src: '${src}' } } };`,
+				'tsconfig.json': '{}'
+			},
+			async (cwd) => {
+				await runTasks(cwd, [tsconfigTask]);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
+					contentMappers: [{ package: '@sveltejs/ts-content-mapper', include: ['**/*'] }]
+				});
+			}
+		)();
+	});
+
+	test.each([
+		[
+			'svelte.config.js',
+			`export default { kit: { files: { src: './source/', routes: 'source/pages' } } };`
+		],
+		[
+			'vite.config.js',
+			`import { sveltekit } from '@sveltejs/kit/vite';
+const config = { plugins: [sveltekit({ files: { src: './source/', routes: 'source/pages' } })] };
+export default config;`
+		]
+	])('uses the source directory from %s throughout the migration', async (configFile, config) => {
+		await withTempProject(
+			{
+				'package.json': JSON.stringify({ devDependencies: { '@sveltejs/kit': '^3.5.0' } }),
+				[configFile]: config,
+				'tsconfig.json': JSON.stringify({ extends: '$app/tsconfig', include: ['source'] }),
+				'source/pages/+page.ts': 'export function load(event) { return { url: event.url }; }',
+				'source/hooks.server.ts':
+					'export const handle = async ({ event, resolve }) => resolve(event);',
+				'source/hooks.ts': 'export const reroute = ({ url }) => url.pathname;',
+				'source/params/id.ts': 'export const match = (param) => Boolean(param);'
+			},
+			async (cwd) => {
+				const tasks = [tsconfigTask, addTypesTask];
+				const modified = await runTasks(cwd, tasks);
+				expect([...modified].sort()).toEqual([
+					'source/hooks.server.ts',
+					'source/hooks.ts',
+					'source/pages/+page.ts',
+					'source/params/id.ts',
+					'tsconfig.json'
+				]);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
+					extends: '$app/tsconfig',
+					include: ['source'],
+					contentMappers: [{ package: '@sveltejs/ts-content-mapper', include: ['source/**/*'] }]
+				});
+				expect(readKitFileSettings(cwd)).toEqual({
+					routesPath: 'source/pages',
+					paramsPath: 'source/params',
+					serverHooksPath: 'source/hooks.server',
+					clientHooksPath: 'source/hooks.client',
+					universalHooksPath: 'source/hooks'
+				});
+				expect(await runTasks(cwd, tasks)).toEqual(new Set());
+			}
+		)();
+	});
+
 	test(
 		'adds contentMappers to tsconfig.json and jsconfig.json',
 		withTempProject(
