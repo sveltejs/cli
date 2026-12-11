@@ -1,5 +1,5 @@
 import type { PageLoad } from './$types';
-import { current } from './enhance.ts';
+import { current } from './browser.ts';
 
 // the saved game only exists in the browser so there is nothing to prerender
 export const ssr = false;
