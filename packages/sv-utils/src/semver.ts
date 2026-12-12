@@ -56,8 +56,11 @@ export function isRangeWithin(subset: string, superset: string): boolean {
 	}
 }
 
-export function isVersionUnsupportedBelow(version: string, below: string): boolean | undefined {
-	const version_c = coerce(version);
+export function isVersionUnsupportedBelow(
+	version: string | undefined,
+	below: string
+): boolean | undefined {
+	const version_c = version ? coerce(version) : undefined;
 	const below_c = coerce(below);
 	if (!version_c || !below_c) return undefined;
 	return isLessThan(version_c, below_c);
