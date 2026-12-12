@@ -9,11 +9,11 @@ import {
 	KIT3_TSCONFIG,
 	loadPackageJson,
 	pm,
+	isVersionUnsupportedBelow,
 	sanitizeName,
 	type TransformFn,
 	transforms
 } from '@sveltejs/sv-utils';
-import { coerce, isLessThan } from 'verkit';
 import type { SvApi } from '../core/config.ts';
 import type { Workspace } from '../core/workspace.ts';
 
@@ -21,22 +21,6 @@ import type { Workspace } from '../core/workspace.ts';
 // and the prettier addon uses this to check if the installed major version of
 // eslint is supported by `addEslintConfigPrettier(...)`.
 export const ESLINT_VERSION = /* update-deps: eslint */ '^10.15.0';
-
-/**
- * Returns `true` when `version` is `minimum` or newer. Unknown/unparseable versions
- * (`undefined`, `latest`, `workspace:*`) are treated as supported.
- *
- * @example
- * isSupported('^9.0.0', '10.0.0'); // false — `^9` resolves below 10
- * isSupported('^10.0.0', '10.0.0'); // true
- * isSupported('latest', '10.0.0'); // true — unknown, assumed supported
- */
-export function isSupported(version: string | undefined, minimum: string): boolean | undefined {
-	const version_c = version ? coerce(version) : undefined;
-	const minimum_c = coerce(minimum);
-	if (!version_c || !minimum_c) return undefined;
-	return isLessThan(version_c, minimum_c);
-}
 
 export const addEslintConfigPrettier = transforms.script(({ ast, js }) => {
 	// if a default import for `eslint-plugin-svelte` already exists, then we'll use their specifier's name instead
@@ -318,7 +302,7 @@ export function declareCloudflareBindings(
 	if (!adapterVersion) return;
 
 	// adapters below v10 declare bindings in `wrangler.jsonc` — warn instead of writing the wrong file
-	if (!isSupported(adapterVersion, '10.0.0')) {
+	if (isVersionUnsupportedBelow(adapterVersion, '10.0.0')) {
 		const names = Object.keys(opts.bindings).map((name) => color.env(name));
 		log.warn(
 			`An unsupported major version of ${color.warning(

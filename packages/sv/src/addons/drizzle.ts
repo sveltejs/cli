@@ -11,6 +11,7 @@ import {
 	svelteConfig,
 	defineEnv,
 	isKit3,
+	isVersionUnsupportedBelow,
 	pm
 } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
@@ -19,8 +20,7 @@ import {
 	addToTypeConfigInclude,
 	addToTypeConfigType,
 	declareCloudflareBindings,
-	getNodeTypesVersion,
-	isSupported
+	getNodeTypesVersion
 } from './common.ts';
 import { ADDON_IDS } from './ids.ts';
 
@@ -421,7 +421,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 
 					if (
 						isKit3(kitVersion) &&
-						isSupported(dependencyVersion('@sveltejs/adapter-cloudflare'), '10.0.0')
+						!isVersionUnsupportedBelow(dependencyVersion('@sveltejs/adapter-cloudflare'), '10.0.0')
 					) {
 						// `cloudflare:workers`'s `env` only resolves inside workerd (kit 3)
 						js.imports.addNamed(ast, { from: 'cloudflare:workers', imports: ['env'] });
@@ -583,9 +583,9 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 
 			steps.push(
 				`Run ${pm('execute', ['cf', 'd1', 'create', '<DATABASE_NAME>'])} to generate a D1 database ID for your ${
-					isSupported(dependencyVersion('@sveltejs/adapter-cloudflare'), '10.0.0')
-						? color.path('cloudflare.config.ts')
-						: color.path('wrangler.jsonc')
+					isVersionUnsupportedBelow(dependencyVersion('@sveltejs/adapter-cloudflare'), '10.0.0')
+						? color.path('wrangler.jsonc')
+						: color.path('cloudflare.config.ts')
 				}`
 			);
 		}
