@@ -134,7 +134,23 @@ export default defineConfig([
 		},
 		hooks: {
 			async 'build:before'() {
-				await generate_cli_templates();
+				const start = performance.now();
+
+				// where the runtime code — bundled CLI, published package and plain
+				// source/vitest runs alike — resolves templates/addons via `pkg_root
+				mkdirp(dist_dir);
+
+				await generate_kit_template(dist_dir);
+				generate_vite_template(dist_dir);
+				generate_addon_content(dist_dir);
+				fs.cpSync('packages/sv/src/create/playground', path.join(dist_dir, 'playground'), {
+					recursive: true
+				});
+
+				const [green, reset] = ['\x1b[32m', '\x1b[0m'];
+				console.log(
+					`${green}✔${reset} Templates built in ${Math.round(performance.now() - start)}ms`
+				);
 			}
 		}
 	},
@@ -267,21 +283,3 @@ export default defineConfig([
 		deps: svUtilsDtsDeps
 	}
 ]);
-
-export async function generate_cli_templates() {
-	const start = performance.now();
-
-	// where the runtime code — bundled CLI, published package and plain
-	// source/vitest runs alike — resolves templates/addons via `pkg_root
-	mkdirp(dist_dir);
-
-	await generate_kit_template(dist_dir);
-	generate_vite_template(dist_dir);
-	generate_addon_content(dist_dir);
-	fs.cpSync('packages/sv/src/create/playground', path.join(dist_dir, 'playground'), {
-		recursive: true
-	});
-
-	const [green, reset] = ['\x1b[32m', '\x1b[0m'];
-	console.log(`${green}✔${reset} Templates built in ${Math.round(performance.now() - start)}ms`);
-}
