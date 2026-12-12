@@ -19,7 +19,8 @@ import {
 	addToTypeConfigInclude,
 	addToTypeConfigType,
 	declareCloudflareBindings,
-	getNodeTypesVersion
+	getNodeTypesVersion,
+	isSupported
 } from './common.ts';
 import { ADDON_IDS } from './ids.ts';
 
@@ -108,17 +109,18 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 
 		if (!isKit) return unsupported('Requires SvelteKit');
 	},
-	run: ({
-		sv,
-		language,
-		options,
-		directory,
-		dependencyVersion,
-		cwd,
-		cancel,
-		file,
-		packageManager
-	}) => {
+	run: (workspace) => {
+		const {
+			sv,
+			language,
+			options,
+			directory,
+			dependencyVersion,
+			cwd,
+			cancel,
+			file,
+			packageManager
+		} = workspace;
 		const [ts] = createPrinter(language === 'ts');
 		const baseDBPath = path.resolve(cwd, directory.lib, 'server', 'db');
 		const paths = {
@@ -406,16 +408,8 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 			}
 		}
 
-		const cloudflareAdapter =
-			options.database === 'd1' && Boolean(dependencyVersion('@sveltejs/adapter-cloudflare'));
-		if (cloudflareAdapter) {
-			declareCloudflareBindings({
-				sv,
-				cwd,
-				file,
-				packageManager,
-				bindings: { DB: 'bindings.d1()' }
-			});
+		if (options.database === 'd1') {
+			declareCloudflareBindings(workspace, { bindings: { DB: 'bindings.d1()' } });
 		}
 
 		sv.file(
@@ -425,7 +419,10 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 					js.imports.addNamespace(ast, { from: './schema', as: 'schema' });
 					js.imports.addNamed(ast, { from: 'drizzle-orm/d1', imports: ['drizzle'] });
 
-					if (cloudflareAdapter && isKit3(kitVersion)) {
+					if (
+						isKit3(kitVersion) &&
+						isSupported(dependencyVersion('@sveltejs/adapter-cloudflare'), '10.0.0')
+					) {
 						// `cloudflare:workers`'s `env` only resolves inside workerd (kit 3)
 						js.imports.addNamed(ast, { from: 'cloudflare:workers', imports: ['env'] });
 						ast.body.push(
@@ -585,7 +582,11 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 			);
 
 			steps.push(
-				`Run ${pm('execute', ['cf', 'd1', 'create', '<DATABASE_NAME>'])} to generate a D1 database ID for your ${color.path('cloudflare.config.ts')}`
+				`Run ${pm('execute', ['cf', 'd1', 'create', '<DATABASE_NAME>'])} to generate a D1 database ID for your ${
+					isSupported(dependencyVersion('@sveltejs/adapter-cloudflare'), '10.0.0')
+						? color.path('cloudflare.config.ts')
+						: color.path('wrangler.jsonc')
+				}`
 			);
 		}
 
