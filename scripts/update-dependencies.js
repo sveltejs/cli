@@ -160,69 +160,64 @@ async function getLatestVersion(name) {
 	return json.version;
 }
 
-await updateSourceDependencies('addons');
-await updateSourceDependencies('core');
-
-// Update template package.json files
-await updatePackageFiles('packages/sv/src/create/templates', 'package.json', 'template');
-
-const aiToolsBase = path.resolve('packages', 'sv', 'src', 'addons', 'ai-tools');
-
-// Fetch the latest AGENTS.md from the ai-tools repo
-const agents_response = await fetch(
-	'https://raw.githubusercontent.com/sveltejs/ai-tools/refs/heads/main/tools/instructions/AGENTS.md'
-);
-fs.writeFileSync(path.resolve(aiToolsBase, 'mcp', 'AGENTS.md'), await agents_response.text());
-
-// Fetch the latest skills from the ai-tools repo
-const skillsBase =
-	'https://raw.githubusercontent.com/sveltejs/ai-tools/refs/heads/main/tools/skills';
-const skillsDest = path.resolve(aiToolsBase, 'skills');
-
-/** @param {string} skillPath */
-async function fetchSkillFile(skillPath) {
-	const response = await fetch(`${skillsBase}/${skillPath}`);
-	const dest = path.resolve(skillsDest, skillPath);
+/**
+ * Fetches a single file from a GitHub repo's default branch.
+ * @param {string} repo ex: 'sveltejs/ai-tools'
+ * @param {string} filePath path from the repo root, ex: 'tools/instructions/AGENTS.md'
+ * @param {string} dest local file path to write to
+ */
+async function fetchGitHubFile(repo, filePath, dest) {
+	const response = await fetch(`https://raw.githubusercontent.com/${repo}/main/${filePath}`);
 	fs.mkdirSync(path.dirname(dest), { recursive: true });
 	fs.writeFileSync(dest, await response.text());
 }
 
-// Fetch skill files using the GitHub API to discover all files
-const skillsApiBase = 'https://api.github.com/repos/sveltejs/ai-tools/contents/tools/skills';
+/**
+ * Mirrors a GitHub directory into a local one, recursing into subdirectories.
+ * @param {string} repo ex: 'sveltejs/ai-tools'
+ * @param {string} dir path from the repo root, ex: 'tools/skills'
+ * @param {string} dest local directory to mirror into
+ */
+async function fetchGitHubDir(repo, dir, dest) {
+	console.log(`Fetching ${styleText(['cyanBright', 'bold'], dir)} from ${repo}`);
+	const stripPrefix = `${dir}/`;
 
-/** @param {string} apiUrl */
-async function fetchSkillDir(apiUrl) {
-	const response = await fetch(apiUrl);
-	const entries = await response.json();
-	for (const entry of entries) {
-		if (entry.type === 'file') {
-			const skillPath = entry.path.replace('tools/skills/', '');
-			console.log(`  - fetching skill: ${styleText('blue', skillPath)}`);
-			await fetchSkillFile(skillPath);
-		} else if (entry.type === 'dir') {
-			await fetchSkillDir(entry.url);
+	/**
+	 * @param {string} apiUrl
+	 */
+	async function walk(apiUrl) {
+		const entries = await (await fetch(apiUrl)).json();
+		for (const entry of entries) {
+			if (entry.type === 'dir') {
+				await walk(entry.url);
+				continue;
+			}
+			const relative = entry.path.replace(stripPrefix, '');
+			console.log(`  - fetching: ${styleText('blue', relative)}`);
+			await fetchGitHubFile(repo, entry.path, path.resolve(dest, relative));
 		}
 	}
+
+	await walk(`https://api.github.com/repos/${repo}/contents/${dir}`);
 }
 
-console.log(`Fetching ${styleText(['cyanBright', 'bold'], 'skills')} from ai-tools repo`);
-await fetchSkillDir(skillsApiBase);
+async function main() {
+	await updateSourceDependencies('addons');
+	await updateSourceDependencies('core');
 
-// Fetch the latest agents from the ai-tools repo
-const agentsBase =
-	'https://raw.githubusercontent.com/sveltejs/ai-tools/refs/heads/main/tools/agents';
-const agentsDest = path.resolve(aiToolsBase, 'agents');
-const agentsApiBase = 'https://api.github.com/repos/sveltejs/ai-tools/contents/tools/agents';
+	// Update template package.json files
+	await updatePackageFiles('packages/sv/src/create/templates', 'package.json', 'template');
 
-console.log(`Fetching ${styleText(['cyanBright', 'bold'], 'agents')} from ai-tools repo`);
-const agentsResponse = await fetch(agentsApiBase);
-const agentEntries = await agentsResponse.json();
-for (const entry of agentEntries) {
-	if (entry.type === 'file') {
-		const agentName = entry.name;
-		console.log(`  - fetching agent: ${styleText('blue', agentName)}`);
-		const response = await fetch(`${agentsBase}/${agentName}`);
-		fs.mkdirSync(agentsDest, { recursive: true });
-		fs.writeFileSync(path.resolve(agentsDest, agentName), await response.text());
-	}
+	const aiToolsBase = path.resolve('packages', 'sv', 'src', 'addons', 'ai-tools');
+	const aiToolsRepo = 'sveltejs/ai-tools';
+
+	await fetchGitHubFile(
+		aiToolsRepo,
+		'tools/instructions/AGENTS.md',
+		path.resolve(aiToolsBase, 'mcp/AGENTS.md')
+	);
+	await fetchGitHubDir(aiToolsRepo, 'tools/skills', path.resolve(aiToolsBase, 'skills'));
+	await fetchGitHubDir(aiToolsRepo, 'tools/agents', path.resolve(aiToolsBase, 'agents'));
 }
+
+await main();
