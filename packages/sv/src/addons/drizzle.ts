@@ -15,7 +15,12 @@ import {
 } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions, OptionValues } from '../core/options.ts';
-import { addToTypeConfigInclude, addToTypeConfigType, getNodeTypesVersion } from './common.ts';
+import {
+	addToTypeConfigInclude,
+	addToTypeConfigType,
+	declareCloudflareBindings,
+	getNodeTypesVersion
+} from './common.ts';
 import { ADDON_IDS } from './ids.ts';
 
 type Database = 'mysql' | 'postgresql' | 'sqlite' | 'd1';
@@ -401,6 +406,18 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 			}
 		}
 
+		const cloudflareAdapter =
+			options.database === 'd1' && Boolean(dependencyVersion('@sveltejs/adapter-cloudflare'));
+		if (cloudflareAdapter) {
+			declareCloudflareBindings({
+				sv,
+				cwd,
+				file,
+				packageManager,
+				bindings: { DB: 'bindings.d1()' }
+			});
+		}
+
 		sv.file(
 			paths.database,
 			transforms.script(({ ast, js }) => {
@@ -408,11 +425,21 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 					js.imports.addNamespace(ast, { from: './schema', as: 'schema' });
 					js.imports.addNamed(ast, { from: 'drizzle-orm/d1', imports: ['drizzle'] });
 
-					const getDbFn = js.common.parseStatement(
-						`export const getDb = (d1${ts(': D1Database')}) => drizzle(d1, { schema });`
-					);
-
-					ast.body.push(getDbFn);
+					if (cloudflareAdapter && isKit3(kitVersion)) {
+						// `cloudflare:workers`'s `env` only resolves inside workerd (kit 3)
+						js.imports.addNamed(ast, { from: 'cloudflare:workers', imports: ['env'] });
+						ast.body.push(
+							js.common.parseStatement(
+								`export const getDb = (d1${ts(': D1Database')} = env.DB) => drizzle(d1, { schema });`
+							)
+						);
+					} else {
+						ast.body.push(
+							js.common.parseStatement(
+								`export const getDb = (d1${ts(': D1Database')}) => drizzle(d1, { schema });`
+							)
+						);
+					}
 
 					return;
 				}
