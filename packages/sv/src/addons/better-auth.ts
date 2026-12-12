@@ -50,7 +50,8 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 		runsAfter(ADDON_IDS.tailwindcss);
 		runsAfter(ADDON_IDS.experimental);
 	},
-	run: ({ sv, cwd, language, options, directory, dependencyVersion, file, packageManager }) => {
+	run: (workspace) => {
+		const { sv, cwd, language, options, directory, dependencyVersion, file } = workspace;
 		const kitRange = dependencyVersion('@sveltejs/kit');
 		const lib = resolveLibPrefix(kitRange);
 		const kit3 = isKit3(kitRange);
@@ -310,7 +311,7 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 			// the worker only receives env values declared in cloudflare.config.ts
 			for (const name of envNames) cloudflareBindings[name] = 'bindings.secret()';
 		}
-		declareCloudflareBindings({ sv, cwd, file, packageManager, bindings: cloudflareBindings });
+		declareCloudflareBindings(workspace, { bindings: cloudflareBindings });
 
 		sv.file(
 			`src/hooks.server.${language}`,
