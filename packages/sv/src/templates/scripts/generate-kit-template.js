@@ -1,4 +1,3 @@
-// @ts-check
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
