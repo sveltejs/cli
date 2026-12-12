@@ -58,6 +58,10 @@ Declaration tags are only available in runes mode, so the migration leaves compo
 
 Declaration tags require Svelte 5.56, so the migration updates `svelte` in your `package.json` if it allows an older version.
 
+### `typescript-7`
+
+Migrates a Svelte 5 or SvelteKit 3 project to TypeScript 7.1 using content mappers. SvelteKit projects also get explicit type annotations for `.ts` and `.js` files (`+page`, `+page.server`, `+layout`, `+layout.server`, `+server`, hooks, and param matchers) that previously relied on automatic type annotations - TypeScript 7 doesn't provide a way anymore to hook into `.ts` and `.js` files. SvelteKit projects on version 2 or earlier must run `sv migrate sveltekit-3` first.
+
 ## Legacy migrations
 
 The migrations below run through `svelte-migrate@1`. They remain available so older projects can move forward, but they no longer receive fixes or support for newly discovered code patterns. Commit your project first and carefully review their output.
