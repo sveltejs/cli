@@ -565,7 +565,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 		);
 	},
 
-	nextSteps: ({ options, packageManager, dependencyVersion }) => {
+	nextSteps: ({ options, packageManager, dependencyVersion, language }) => {
 		const pm = (command: Parameters<typeof resolveCommandArray>[1], args: string[]) =>
 			color.command(resolveCommandArray(packageManager, command, args));
 		const steps: string[] = [];
@@ -582,11 +582,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 			);
 
 			steps.push(
-				`Run ${pm('execute', ['cf', 'd1', 'create', '<DATABASE_NAME>'])} to generate a D1 database ID for your ${
-					isVersionUnsupportedBelow(dependencyVersion('@sveltejs/adapter-cloudflare'), '10.0.0')
-						? color.path('wrangler.jsonc')
-						: color.path('cloudflare.config.ts')
-				}`
+				`Run ${pm('execute', ['cf', 'd1', 'create', '<DATABASE_NAME>'])} to generate a D1 database ID for your for your ${color.path(`cloudflare.config.${language}`)}`
 			);
 		}
 
