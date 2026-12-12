@@ -6,7 +6,7 @@ import { setupTest } from '../_setup/suite.ts';
 // we're including the `eslint` add-on to prevent `storybook` from modifying this repo's `eslint.config.js`
 const { test, testCases, prepareServer } = setupTest(
 	{ storybook, eslint },
-	{ kinds: [{ type: 'default', options: { storybook: {}, eslint: {} } }] }
+	{ kinds: [{ type: 'default', options: { storybook: {}, eslint: {} } }], install: true }
 );
 
 let port = 6006;
