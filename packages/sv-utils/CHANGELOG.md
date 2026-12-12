@@ -1,5 +1,11 @@
 # @sveltejs/sv-utils
 
+## 1.2.1
+
+### Patch Changes
+
+- chore(migrate): require svelte 5.59.2 for trailing-comment parsing ([#1544](https://github.com/sveltejs/cli/pull/1544))
+
 ## 1.2.0
 
 ### Minor Changes
