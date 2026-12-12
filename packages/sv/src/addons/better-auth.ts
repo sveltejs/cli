@@ -13,13 +13,11 @@ import {
 	coerceVersion,
 	defineDemoPage,
 	defineEnv,
-	isKit3,
-	loadPackageJson,
-	pm,
-	sanitizeName
+	isKit3
 } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions } from '../core/options.ts';
+import { declareCloudflareBindings } from './common.ts';
 import { ADDON_IDS } from './ids.ts';
 
 type Dialect = 'mysql' | 'postgresql' | 'sqlite' | 'turso';
@@ -312,73 +310,7 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 			// the worker only receives env values declared in cloudflare.config.ts
 			for (const name of envNames) cloudflareBindings[name] = 'bindings.secret()';
 		}
-
-		if (Object.keys(cloudflareBindings).length > 0) {
-			// cloudflare.config.ts imports from cf/config
-			sv.devDependency('cf', '^1.0.0');
-			pm.allowBuilds({ sv, file, cwd, packageManager, packages: ['workerd'] });
-
-			sv.file('cloudflare.config.ts', (content) => {
-				if (!content.trim()) {
-					const name = sanitizeName(loadPackageJson(cwd).data.name ?? '', 'wrangler');
-					const compatibilityDate = new Date().toISOString().split('T')[0];
-					content = dedent`
-						import { defineConfig } from 'cf/config';
-
-						export default defineConfig({
-							worker: {
-								name: '${name}',
-								compatibilityDate: '${compatibilityDate}'
-							}
-						});
-					`;
-				}
-
-				return transforms.script(({ ast, js }) => {
-					const { value, isFallback } = js.exports.createDefault(ast, {
-						fallback: js.common.parseExpression('defineConfig({})')
-					});
-					if (isFallback) {
-						js.imports.addNamed(ast, { from: 'cf/config', imports: ['defineConfig'] });
-					}
-
-					let config: AstTypes.Expression = value;
-					if (config.type === 'TSSatisfiesExpression' || config.type === 'TSAsExpression') {
-						config = config.expression;
-					}
-					if (config.type === 'CallExpression') {
-						config = js.functions.getArgument(config, { index: 0, fallback: js.object.create({}) });
-					}
-
-					const worker =
-						config.type === 'ObjectExpression'
-							? js.object.property(config, { name: 'worker', fallback: js.object.create({}) })
-							: undefined;
-					const env =
-						worker?.type === 'ObjectExpression'
-							? js.object.property(worker, { name: 'env', fallback: js.object.create({}) })
-							: undefined;
-
-					if (env?.type !== 'ObjectExpression') {
-						const names = Object.keys(cloudflareBindings).map((name) => color.env(name));
-						log.warn(
-							`Could not add the ${names.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
-						);
-						return false;
-					}
-
-					const missing = Object.entries(cloudflareBindings).filter(
-						([name]) => !js.object.findProperty(env, { name })
-					);
-					if (missing.length === 0) return false;
-
-					for (const [name, binding] of missing) {
-						js.object.property(env, { name, fallback: js.common.parseExpression(binding) });
-					}
-					js.imports.addNamed(ast, { from: 'cf/config', imports: ['bindings'] });
-				})(content);
-			});
-		}
+		declareCloudflareBindings({ sv, cwd, file, packageManager, bindings: cloudflareBindings });
 
 		sv.file(
 			`src/hooks.server.${language}`,

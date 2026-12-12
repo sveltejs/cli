@@ -2,13 +2,20 @@ import process from 'node:process';
 import { log } from '@clack/prompts';
 import {
 	color,
+	dedent,
 	fileExists,
+	type AstTypes,
 	isKit3,
 	KIT3_TSCONFIG,
+	loadPackageJson,
+	type AgentName,
+	pm,
+	sanitizeName,
 	type TransformFn,
 	transforms
 } from '@sveltejs/sv-utils';
 import type { SvApi } from '../core/config.ts';
+import type { Workspace } from '../core/workspace.ts';
 
 // This is in common because the eslint addon installs this version,
 // and the prettier addon uses this to check if the installed major version of
@@ -280,3 +287,89 @@ export function addToTypeConfigType(opts: {
 		})
 	);
 }
+
+/**
+ * Declares worker bindings in `cloudflare.config.ts`, creating the file when it doesn't exist.
+ * The worker only receives env values/bindings declared there, so anything used at runtime
+ * must be listed. Bindings that are already declared are left untouched.
+ */
+export const declareCloudflareBindings = (opts: {
+	sv: SvApi;
+	cwd: string;
+	file: Workspace['file'];
+	packageManager: AgentName;
+	bindings: Record<string, string>;
+}): void => {
+	if (Object.keys(opts.bindings).length === 0) return;
+
+	// cloudflare.config.ts imports from cf/config
+	opts.sv.devDependency('cf', '^1.0.0');
+	pm.allowBuilds({
+		sv: opts.sv,
+		file: opts.file,
+		cwd: opts.cwd,
+		packageManager: opts.packageManager,
+		packages: ['workerd']
+	});
+
+	opts.sv.file('cloudflare.config.ts', (content) => {
+		if (!content.trim()) {
+			const name = sanitizeName(loadPackageJson(opts.cwd).data.name ?? '', 'wrangler');
+			const compatibilityDate = new Date().toISOString().split('T')[0];
+			content = dedent`
+				import { defineConfig } from 'cf/config';
+
+				export default defineConfig({
+					worker: {
+						name: '${name}',
+						compatibilityDate: '${compatibilityDate}'
+					}
+				});
+			`;
+		}
+
+		return transforms.script(({ ast, js }) => {
+			const { value, isFallback } = js.exports.createDefault(ast, {
+				fallback: js.common.parseExpression('defineConfig({})')
+			});
+			if (isFallback) {
+				js.imports.addNamed(ast, { from: 'cf/config', imports: ['defineConfig'] });
+			}
+
+			let config: AstTypes.Expression = value;
+			if (config.type === 'TSSatisfiesExpression' || config.type === 'TSAsExpression') {
+				config = config.expression;
+			}
+			if (config.type === 'CallExpression') {
+				config = js.functions.getArgument(config, { index: 0, fallback: js.object.create({}) });
+			}
+
+			const worker =
+				config.type === 'ObjectExpression'
+					? js.object.property(config, { name: 'worker', fallback: js.object.create({}) })
+					: undefined;
+			const env =
+				worker?.type === 'ObjectExpression'
+					? js.object.property(worker, { name: 'env', fallback: js.object.create({}) })
+					: undefined;
+
+			if (env?.type !== 'ObjectExpression') {
+				const names = Object.keys(opts.bindings).map((name) => color.env(name));
+				log.warn(
+					`Could not add the ${names.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
+				);
+				return false;
+			}
+
+			const missing = Object.entries(opts.bindings).filter(
+				([name]) => !js.object.findProperty(env, { name })
+			);
+			if (missing.length === 0) return false;
+
+			for (const [name, binding] of missing) {
+				js.object.property(env, { name, fallback: js.common.parseExpression(binding) });
+			}
+			js.imports.addNamed(ast, { from: 'cf/config', imports: ['bindings'] });
+		})(content);
+	});
+};
