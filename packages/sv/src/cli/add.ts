@@ -313,7 +313,10 @@ export async function resolveNonOfficialAddons(
 
 		if (downloadCheck) {
 			const message = 'Would you like to continue?';
-			common.assertPrompt(message, 'Rerun with --no-download-check to skip the community add-on check.');
+			common.assertPrompt(
+				message,
+				'Rerun with --no-download-check to skip the community add-on check.'
+			);
 			const confirm = await p.confirm({ message });
 			if (confirm !== true) {
 				p.cancel('Operation cancelled.');
