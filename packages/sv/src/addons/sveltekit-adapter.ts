@@ -1,4 +1,11 @@
-import { color, transforms, resolveCommandArray, pm, svelteConfig } from '@sveltejs/sv-utils';
+import {
+	color,
+	fileExists,
+	transforms,
+	resolveCommandArray,
+	pm,
+	svelteConfig
+} from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions } from '../core/options.ts';
 import { addToTypeConfigInclude, addToTypeConfigType, getNodeTypesVersion } from './common.ts';
@@ -42,7 +49,7 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 	setup: ({ isKit, unsupported }) => {
 		if (!isKit) unsupported('Requires SvelteKit');
 	},
-	run: ({ sv, options, packageManager, file, cwd, language, dependencyVersion }) => {
+	run: ({ sv, options, packageManager, file, cwd, language, directory, dependencyVersion }) => {
 		const adapter = adapters.find((a) => a.id === options.adapter)!;
 
 		sv.devDependency(adapter.package, adapter.version);
@@ -92,6 +99,27 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 					: { dropLeadingComments: ['adapter'] }
 			);
 		});
+
+		if (options.adapter === 'static') {
+			const layoutFile =
+				['+layout.ts', '+layout.js']
+					.map((name) => `${directory.kitRoutes}/${name}`)
+					.find((file) => fileExists(cwd, file)) ?? `${directory.kitRoutes}/+layout.${language}`;
+
+			sv.file(
+				layoutFile,
+				transforms.script(({ ast, js }) => {
+					js.exports.createNamed(ast, {
+						name: 'prerender',
+						fallback: js.variables.declaration(ast, {
+							kind: 'const',
+							name: 'prerender',
+							value: { type: 'Literal', value: true }
+						})
+					});
+				})
+			);
+		}
 
 		// removes the previously installed adapter
 		sv.file(

@@ -11,7 +11,8 @@ const { test, testCases } = setupTest(
 		kinds: [
 			{ type: 'node', options: { [addonId]: { adapter: 'node' } } },
 			{ type: 'auto', options: { [addonId]: { adapter: 'auto' } } },
-			{ type: 'cloudflare', options: { [addonId]: { adapter: 'cloudflare' } } }
+			{ type: 'cloudflare', options: { [addonId]: { adapter: 'cloudflare' } } },
+			{ type: 'static', options: { [addonId]: { adapter: 'static' } } }
 		],
 		filter: (addonTestCase) => addonTestCase.variant.includes('kit'),
 		browser: false
@@ -59,5 +60,10 @@ test.concurrent.for(testCases)('adapter $kind.type $variant', (testCase, { ...ct
 		if (typeConfig) {
 			expect(readFileSync(typeConfig, 'utf8')).toContain('.cloudflare/types');
 		}
+	} else if (testCase.kind.type === 'static') {
+		const layout = ['src/routes/+layout.ts', 'src/routes/+layout.js']
+			.map((name) => join(cwd, name))
+			.find((file) => existsSync(file))!;
+		expect(readFileSync(layout, 'utf8')).toMatch('export const prerender = true');
 	}
 });
