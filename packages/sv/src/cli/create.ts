@@ -13,7 +13,7 @@ import {
 	type OptionValues,
 	type SetupResult
 } from '../core/config.ts';
-import { formatFiles } from '../core/formatFiles.ts';
+import { formatFiles } from '../core/format-files.ts';
 import {
 	AGENT_NAMES,
 	addAllowBuilds,
