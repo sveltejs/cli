@@ -312,7 +312,9 @@ export async function resolveNonOfficialAddons(
 		p.log.message(packageInfos.join('\n'));
 
 		if (downloadCheck) {
-			const confirm = await p.confirm({ message: 'Would you like to continue?' });
+			const message = 'Would you like to continue?';
+			common.assertPrompt(message, 'Rerun with --no-download-check to skip the community add-on check.');
+			const confirm = await p.confirm({ message });
 			if (confirm !== true) {
 				p.cancel('Operation cancelled.');
 				process.exit(1);
@@ -507,6 +509,10 @@ async function promptQuestionsForAddons(
 
 			let answer;
 			const message = questionPrefix + question.question;
+			common.assertPrompt(
+				message,
+				`Pass the option in --add, e.g. --add ${loaded.reference.specifier}="${questionId}:<value>".`
+			);
 			if (question.type === 'boolean') {
 				answer = await p.confirm({ message, initialValue: question.default });
 			}
@@ -714,8 +720,14 @@ export async function promptAddonQuestions({
 			hint: 'not reviewed by Svelte maintainers'
 		});
 
+		const addonHint =
+			command === 'create'
+				? 'Pass --add <addon...>, or --no-add-ons to skip add-ons.'
+				: 'Pass add-ons as arguments, e.g. "sv add prettier eslint".';
+		const message = `What would you like to add to your project? ${color.dim('(use arrow keys / space bar)')}`;
+		common.assertPrompt(message, addonHint);
 		const selected = await p.multiselect({
-			message: `What would you like to add to your project? ${color.dim('(use arrow keys / space bar)')}`,
+			message,
 			options: addonOptions,
 			required: false
 		});

@@ -335,6 +335,17 @@ export function errorAndExit(message: string) {
 	process.exit(1);
 }
 
+/**
+ * Exits with an error if stdin isn't a TTY
+ * @param prompt - the question the user would have been asked
+ * @param hint - how to rerun without needing the prompt, e.g. the flag to pass
+ */
+export function assertPrompt(prompt: string, hint: string): void {
+	if (process.stdin.isTTY) return;
+	p.log.message(prompt);
+	errorAndExit(`No terminal is attached:\n${hint}`);
+}
+
 export const normalizePosix = (dir: string) => {
 	return path.posix.normalize(dir.replace(/\\/g, '/'));
 };
@@ -408,8 +419,10 @@ export async function runAndValidateVerifications(verifications: Verification[])
 
 		p.note(`- ${message}`, 'Verifications not met', { format: (line) => line });
 
+		const confirmMessage = 'Verifications failed. Do you wish to continue?';
+		assertPrompt(confirmMessage, 'Rerun interactively to choose whether to continue.');
 		const force = await p.confirm({
-			message: 'Verifications failed. Do you wish to continue?',
+			message: confirmMessage,
 			initialValue: false
 		});
 		if (p.isCancel(force) || !force) {
