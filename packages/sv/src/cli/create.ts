@@ -416,6 +416,7 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	else if (language === 'none') argsFormatted.push('--no-types');
 
 	if (argsFormattedAddons.length > 0) argsFormatted.push('--add', ...argsFormattedAddons);
+	else if (loadedAddons.length === 0) argsFormatted.push('--no-add-ons');
 
 	const prompt = common.buildAndLogArgs(packageManager, options.install, 'create', argsFormatted, [
 		directory
