@@ -8,7 +8,7 @@ import type { TestProject } from 'vitest/node';
 import { removeDirectory } from './core/common.ts';
 import { add, type AddonMap, type OptionMap } from './core/engine.ts';
 import { addAllowBuilds } from './core/package-manager.ts';
-import { create } from './create/index.ts';
+import { create } from './templates/index.ts';
 
 export type ProjectVariant = 'kit-js' | 'kit-ts' | 'vite-js' | 'vite-ts';
 export const variants: ProjectVariant[] = ['kit-js', 'kit-ts', 'vite-js', 'vite-ts'];
