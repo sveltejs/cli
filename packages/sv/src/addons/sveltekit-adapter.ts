@@ -153,19 +153,11 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 			});
 		}
 	},
-	nextSteps({ options, packageManager, cwd, directory }) {
+	nextSteps({ options, packageManager }) {
 		const steps: string[] = [];
 		if (options.adapter === 'cloudflare') {
 			steps.push(
-				`Run ${color.command(resolveCommandArray(packageManager, 'run', ['gen']))} to update ${color.addon('cloudflare')} types`
-			);
-		}
-		if (
-			options.adapter === 'static' &&
-			fileExists(cwd, `${directory.kitRoutes}/sverdle/+page.svelte`)
-		) {
-			steps.push(
-				`The ${color.route('/sverdle')} demo uses server-side form actions and won't work with the static adapter — remove the route or make it client-side only`
+				`Run ${color.command(resolveCommandArray(packageManager, 'execute', ['cf', 'deploy']))} to deploy to ${color.addon('cloudflare')}`
 			);
 		}
 		return steps;

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import favicon from '#lib/assets/favicon.svg?no-inline';
+	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 	import Header from './Header.svelte';
 	import './layout.css';
