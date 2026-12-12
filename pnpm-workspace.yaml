@@ -15,5 +15,10 @@ packages:
   - '!.test-tmp/**'
   - '!**/.test-output/**'
 
+update:
+  ignoreDeps:
+    # `@types/node` tracks the version pinned in `devEngines` (22), not latest
+    - '@types/node'
+
 allowBuilds:
   esbuild: true
