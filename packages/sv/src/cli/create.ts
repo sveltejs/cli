@@ -479,8 +479,10 @@ async function confirmExternalDependencies(dependencies: string[]): Promise<bool
 		`The following external dependencies were found in the playground:\n\n${dependencyList}`
 	);
 
+	const message = 'Do you want to install these external dependencies?';
+	common.assertPrompt(message, 'Rerun interactively to choose whether to install them.');
 	const installDeps = await p.confirm({
-		message: 'Do you want to install these external dependencies?',
+		message,
 		initialValue: false
 	});
 	if (p.isCancel(installDeps)) {

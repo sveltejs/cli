@@ -90,8 +90,13 @@ export const migrate = new Command('migrate')
 			}
 
 			if (!verifiedMigrationName) {
+				const message = 'Select a migration to run';
+				common.assertPrompt(
+					message,
+					'Pass the migration as an argument, e.g. "sv migrate <migration>".'
+				);
 				verifiedMigrationName = await p.autocomplete({
-					message: 'Select a migration to run',
+					message,
 					options: migrations.map((m) => ({
 						value: m.id,
 						label: m.id,
@@ -242,10 +247,12 @@ async function determineTasks(
 		tasksToRun.push(...selectTasksFromArgs(options.tasks, selectableTasks));
 	} else if (selectableTasks.length > 0) {
 		const prerequisiteIds = prerequisiteTasks.map((t) => t.id).join(', ');
+		const message = prerequisiteTasks.length
+			? `Select tasks to run; prerequisites always included: ${color.command(prerequisiteIds)}`
+			: 'Select the tasks to run';
+		common.assertPrompt(message, 'Pass the tasks to run with --tasks, e.g. --tasks <task...>.');
 		const selectedTaskIds = await p.multiselect({
-			message: prerequisiteTasks.length
-				? `Select tasks to run; prerequisites always included: ${color.command(prerequisiteIds)}`
-				: 'Select the tasks to run',
+			message,
 			options: selectableTasks.map((t) => ({
 				value: t.id,
 				label: t.id,
@@ -276,8 +283,10 @@ async function determineTasks(
 	p.note(`- ${recapMessage}`, 'Migration steps', { format: (line) => line });
 
 	if (!options.confirm) {
+		const message = 'Do you want to proceed?';
+		common.assertPrompt(message, 'Rerun with --confirm to skip the confirmation.');
 		const proceed = await p.confirm({
-			message: 'Do you want to proceed?',
+			message,
 			initialValue: false
 		});
 
