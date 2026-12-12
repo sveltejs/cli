@@ -192,3 +192,15 @@ Choose a scope that identifies the part of the project affected by the change. O
 - `migrate` for migrations and migration tasks
 - `addons` for behavior shared across add-ons, or the add-on name such as `drizzle`, `eslint`, or `better-auth` for a specific add-on
 - `deps` for dependency-only changes
+
+## Glossary
+
+Internal terminology, alphabetical.
+
+- **Add-on** — a unit that applies functionality to a project: it installs dependencies, writes config files, and can ask follow-up questions. Official add-ons live in `packages/sv/src/addons/<id>.ts` and are declared with `defineAddon`. Community add-ons are npm packages with `sv` as a peer dependency and a default export or `./sv` entry point. Applied by `sv add` and `sv create`.
+- **Api-surface** — the generated public API listings in `packages/*/api-surface.md`, produced by the `postbuild` script (`scripts/generate-api-surface.js`). Don't edit by hand — they exist to review public API diffs.
+- **Manifest** — a template's `files.json`: all of the template's files bundled into one JSON file at build time by `packages/sv/src/templates/scripts/generate-templates.js`, and loaded at creation time in `packages/sv/src/templates/index.ts`. Sources stay TypeScript-complete; the language variant is derived from them when a project is created.
+- **Starter** — an external repo kept in sync with a template from here, e.g. [`sveltejs/kit-template-default`](https://github.com/sveltejs/kit-template-default) or the Railway starter. Direction is repo → starter: `scripts/update-*-starter.sh` scaffold the starter with `sv create` and force-push. (The opposite direction is [synced files](#synced-files).)
+- **Template** — the scaffolding `sv create` builds projects from, declared with `defineTemplate` in `packages/sv/src/templates/*.ts` (`minimal`, `demo`, `library`, `addon`, `playground`, `svelte`). Beware: the `addon` _template_ scaffolds a project for developing a community _add-on_ — unrelated names, different things.
+- **Test project** — the vitest projects tests are split into: `cli`, `core`, `create`, `addons`, `sv-utils`, `migrate`. See [Testing](#testing).
+- **Variant** — a project kind × language combination used in tests and scaffolding: `kit-js`, `kit-ts`, `vite-js`, `vite-ts` (defined in `packages/sv/src/testing.ts`).
