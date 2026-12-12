@@ -147,7 +147,8 @@ export const add = new Command('add')
 			} = await promptAddonQuestions({
 				options,
 				loadedAddons,
-				workspace
+				workspace,
+				command: 'add'
 			});
 
 			const { nextSteps } = await runAddonsApply({
@@ -156,7 +157,7 @@ export const add = new Command('add')
 				loadedAddons: finalAddons,
 				setupResults,
 				workspace,
-				fromCommand: 'add'
+				command: 'add'
 			});
 
 			if (nextSteps.length > 0) {
@@ -549,11 +550,13 @@ async function promptQuestionsForAddons(
 export async function promptAddonQuestions({
 	options,
 	loadedAddons,
-	workspace
+	workspace,
+	command
 }: {
 	options: Options;
 	loadedAddons: LoadedAddon[];
 	workspace: Workspace;
+	command: 'create' | 'add';
 }) {
 	// Work with a mutable copy of loaded addons
 	const addons = [...loadedAddons];
@@ -818,14 +821,14 @@ export async function runAddonsApply({
 	loadedAddons,
 	setupResults,
 	workspace,
-	fromCommand
+	command
 }: {
 	answers: Record<string, OptionValues<any>>;
 	options: Options;
 	loadedAddons: LoadedAddon[];
 	setupResults?: Record<string, SetupResult>;
 	workspace: Workspace;
-	fromCommand: 'create' | 'add';
+	command: 'create' | 'add';
 }): Promise<{
 	nextSteps: string[];
 	argsFormattedAddons: string[];
@@ -872,7 +875,7 @@ export async function runAddonsApply({
 	if (addonSuccess.length === 0) {
 		// `create` already scaffolded the project on disk - exiting here would hide
 		// the "Project created" success and the next-steps. Just warn instead.
-		if (fromCommand === 'create') {
+		if (command === 'create') {
 			p.log.warn('All selected add-ons were canceled.');
 		} else {
 			p.cancel('All selected add-ons were canceled.');
@@ -944,7 +947,7 @@ export async function runAddonsApply({
 
 	if (!options.downloadCheck) argsFormattedAddons.push('--no-download-check');
 
-	if (fromCommand === 'add') {
+	if (command === 'add') {
 		if (!options.gitCheck) argsFormattedAddons.push('--no-git-check');
 
 		common.buildAndLogArgs(packageManager, options.install, 'add', argsFormattedAddons);

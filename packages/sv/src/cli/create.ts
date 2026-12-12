@@ -335,7 +335,8 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 				addons: addonsOptionsMap
 			},
 			loadedAddons,
-			workspace
+			workspace,
+			command: 'create'
 		});
 
 		loadedAddons = result.loadedAddons;
@@ -398,7 +399,7 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 			loadedAddons,
 			setupResults: promptSetupResults,
 			workspace,
-			fromCommand: 'create'
+			command: 'create'
 		});
 		argsFormattedAddons = argsFormatted;
 		addOnSuccessfulAddons = successfulAddons;
