@@ -73,7 +73,7 @@ export async function packageManagerPrompt(cwd: string): Promise<AgentName | und
 
 	// If we are in a non interactive environment just go with the detected package manager.
 	// There is no need to prompt in that case.
-	if (!process.stdout.isTTY) return agent;
+	if (!process.stdin.isTTY || !process.stdout.isTTY) return agent;
 
 	const agentOptions = [
 		{ label: 'None', value: undefined },
