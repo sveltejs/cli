@@ -208,8 +208,13 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 				if (cwd) {
 					return Promise.resolve(common.normalizePosix(cwd));
 				}
+				const message = 'Where would you like your project to be created?';
+				common.assertPrompt(
+					message,
+					'Pass the project path as an argument, e.g. "sv create ./my-app".'
+				);
 				return p.text({
-					message: 'Where would you like your project to be created?',
+					message,
 					placeholder: `  (hit Enter to use '${defaultPath}')`,
 					defaultValue: defaultPath
 				});
@@ -222,8 +227,10 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 				const onlyGitFiles = fs.readdirSync(directory).every((entry) => entry === '.git');
 				if (onlyGitFiles) return;
 
+				const message = `Directory not empty:\n${color.path(path.resolve(directory))}\n\nContinue?`;
+				common.assertPrompt(message, 'Rerun with --no-dir-check to skip the directory check.');
 				const force = await p.confirm({
-					message: `Directory not empty:\n${color.path(path.resolve(directory))}\n\nContinue?`,
+					message,
 					initialValue: false
 				});
 				if (p.isCancel(force) || !force) {
@@ -240,8 +247,10 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 				const availableTemplates =
 					options.add.length > 0 ? templates.filter((t) => t.name !== 'addon') : templates;
 
+				const message = 'Which template would you like?';
+				common.assertPrompt(message, `Pass --template <${templateChoices.join('|')}>.`);
 				return p.select<TemplateType>({
-					message: 'Which template would you like?',
+					message,
 					initialValue: 'minimal',
 					options: availableTemplates.map((t) => ({
 						label: t.title,
@@ -253,8 +262,10 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 			language: (o) => {
 				if (o.results.template === 'addon') return Promise.resolve<LanguageType>('none');
 				if (options.types) return Promise.resolve(options.types);
+				const message = 'Add type checking with TypeScript?';
+				common.assertPrompt(message, 'Pass --types ts, --types jsdoc, or --no-types.');
 				return p.select<LanguageType>({
-					message: 'Add type checking with TypeScript?',
+					message,
 					initialValue: 'typescript',
 					options: [
 						{ label: 'Yes, using TypeScript syntax', value: 'typescript' },
@@ -287,10 +298,14 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 			);
 		}
 
+		const addonNameMessage = `Enter the package name for your add-on: (e.g. ${color.path('@<org>/<pkg>')} or ${color.path('<pkg>')})`;
+		if (!options.addonName) {
+			common.assertPrompt(addonNameMessage, 'Pass --addon-name <name>.');
+		}
 		const namePrompt =
 			options.addonName ??
 			(await p.text({
-				message: `Enter the package name for your add-on: (e.g. ${color.path('@<org>/<pkg>')} or ${color.path('<pkg>')})`,
+				message: addonNameMessage,
 				initialValue: projectName,
 				validate: v.pipe(v.string(), v.nonEmpty())
 			}));
@@ -335,7 +350,8 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 				addons: addonsOptionsMap
 			},
 			loadedAddons,
-			workspace
+			workspace,
+			command: 'create'
 		});
 
 		loadedAddons = result.loadedAddons;
@@ -398,7 +414,7 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 			loadedAddons,
 			setupResults: promptSetupResults,
 			workspace,
-			fromCommand: 'create'
+			command: 'create'
 		});
 		argsFormattedAddons = argsFormatted;
 		addOnSuccessfulAddons = successfulAddons;
@@ -416,6 +432,7 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	else if (language === 'none') argsFormatted.push('--no-types');
 
 	if (argsFormattedAddons.length > 0) argsFormatted.push('--add', ...argsFormattedAddons);
+	else if (loadedAddons.length === 0) argsFormatted.push('--no-add-ons');
 
 	const prompt = common.buildAndLogArgs(packageManager, options.install, 'create', argsFormatted, [
 		directory
@@ -462,8 +479,10 @@ async function confirmExternalDependencies(dependencies: string[]): Promise<bool
 		`The following external dependencies were found in the playground:\n\n${dependencyList}`
 	);
 
+	const message = 'Do you want to install these external dependencies?';
+	common.assertPrompt(message, 'Rerun interactively to choose whether to install them.');
 	const installDeps = await p.confirm({
-		message: 'Do you want to install these external dependencies?',
+		message,
 		initialValue: false
 	});
 	if (p.isCancel(installDeps)) {
