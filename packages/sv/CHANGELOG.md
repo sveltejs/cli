@@ -1,5 +1,23 @@
 # sv
 
+## 1.10.0
+
+### Minor Changes
+
+- feat(sveltekit-adapter): use `@sveltejs/adapter-cloudflare` v10 and remove the `cfTarget` option ([#1533](https://github.com/sveltejs/cli/pull/1533))
+
+### Patch Changes
+
+- fix(add): keep the full value of add-on options that contain a `:`, like `url:https://example.com` ([#1545](https://github.com/sveltejs/cli/pull/1545))
+
+- fix(better-auth): add the D1 `DB` binding to `cloudflare.config.ts` ([#1533](https://github.com/sveltejs/cli/pull/1533))
+
+- chore(migrate): require svelte 5.59.2 for trailing-comment parsing ([#1544](https://github.com/sveltejs/cli/pull/1544))
+
+- fix(sv): next steps now account for dependencies added by other add-ons in the same run ([#1547](https://github.com/sveltejs/cli/pull/1547))
+- Updated dependencies [[`2beea71`](https://github.com/sveltejs/cli/commit/2beea71342ed9d0cec2b75b3de5be012a214a4ad)]:
+  - @sveltejs/sv-utils@1.2.1
+
 ## 1.9.1
 
 ### Patch Changes
