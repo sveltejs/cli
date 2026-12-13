@@ -40,7 +40,7 @@ async function silenceOutput<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const ROOT = path.dirname(find.up('pnpm-workspace.yaml', { cwd: import.meta.dirname })!);
-const TEMPLATES_DIR = path.resolve(ROOT, 'packages', 'sv', 'src', 'templates', 'templates');
+const TEMPLATES_DIR = path.resolve(ROOT, 'packages', 'sv', 'src', 'templates');
 const TEST_DIR = path.resolve(ROOT, 'packages', 'sv', '.test-output', 'create');
 
 // prepare test pnpm workspace

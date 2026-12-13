@@ -206,7 +206,7 @@ async function main() {
 	await updateSourceDependencies('core');
 
 	// Update template package.json files
-	await updatePackageFiles('packages/sv/src/templates/templates', 'package.json', 'template');
+	await updatePackageFiles('packages/sv/src/templates', 'package.json', 'template');
 
 	const aiToolsBase = path.resolve('packages', 'sv', 'src', 'addons', 'ai-tools');
 	const aiToolsRepo = 'sveltejs/ai-tools';
