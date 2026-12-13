@@ -66,6 +66,16 @@ describe('text.add', () => {
 		expect(add(content, '*.db')).toBe(content);
 	});
 
+	it('adds a gitignore entry mentioned only in a comment or a longer pattern', () => {
+		const content = '# test-results\ntest-results-old\n';
+		expect(add(content, 'test-results')).toBe(content + 'test-results\n');
+	});
+
+	it('skips a duplicate gitignore entry with CRLF line endings', () => {
+		const content = 'test-results\r\n';
+		expect(add(content, 'test-results')).toBe(content);
+	});
+
 	it('trims key whitespace', () => {
 		expect(add('', ' DATABASE_URL ', { value: 'file:local.db' })).toBe(
 			'DATABASE_URL=file:local.db\n'

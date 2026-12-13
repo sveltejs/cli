@@ -28,7 +28,7 @@ export function add(
 		if (content.split('\n').some((line) => line.split('=')[0].trim() === key)) return content;
 	} else {
 		// key-only (gitignore style): skip if line already present
-		if (content.includes(key)) return content;
+		if (content.split(/\r?\n/).includes(key)) return content;
 	}
 
 	// Normalize comment to CommentEntry[]
