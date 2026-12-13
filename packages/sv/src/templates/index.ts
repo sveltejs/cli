@@ -1,12 +1,26 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { sanitizeName } from '@sveltejs/sv-utils';
-import { sort_record, filePaths, type PackageJSON } from '../core/common.ts';
-import { mkdirp, copy, dist_dir, replace, kv } from '../core/dist.ts';
+import { defineTemplate, type LanguageType, type Template } from '../core/templates.ts';
+import { create as scaffold } from '../core/scaffold.ts';
 
-const publicTemplateTypes = ['minimal', 'demo', 'library', 'addon'] as const;
-export type TemplateType = (typeof publicTemplateTypes)[number] | 'svelte';
-export type LanguageType = 'typescript' | 'checkjs' | 'none';
+export type { File } from '../core/scaffold.ts';
+export type { LanguageType };
+
+export type TemplateType = 'minimal' | 'demo' | 'library' | 'addon' | 'svelte';
+
+/**
+ * The template registry — the same explicit list pattern as `addons/index.ts`.
+ * Every template is defined by its entry here; whether it ships a directory of
+ * template files is optional (e.g. `svelte` comes verbatim from create-vite and
+ * `library` writes its files via `run`). The build script
+ * (`templates/scripts/generate-templates.js`) iterates this record.
+ */
+export const definitions: Record<TemplateType | 'playground', Template> = {
+	// 'svelte' comes verbatim from create-vite, `package.json` included
+	svelte: defineTemplate({ id: 'svelte', verbatim: true })
+};
+
+export function getTemplate(template: TemplateType | 'playground'): Template {
+	return definitions[template];
+}
 
 export type Options = {
 	cwd: string;
@@ -15,68 +29,22 @@ export type Options = {
 	types: LanguageType;
 };
 
-export type File = {
-	name: string;
-	contents: string;
-};
-
-export function create({ cwd, ...options }: Options): void {
-	mkdirp(cwd);
-
-	write_template_files(options.template, options.types, options.name, cwd);
-
-	// 'svelte' comes verbatim from create-vite
-	if (options.template !== 'svelte') {
-		finalize_package_json(cwd, options.name);
-	}
-
-	// Files that are not relevant for 'addon' template
-	if (options.template === 'addon') {
-		for (const name of [
-			'svelte.config.js',
-			'svelte.config.ts',
-			'vite.config.js',
-			'vite.config.ts'
-		]) {
-			fs.rmSync(path.join(cwd, name), { force: true });
-		}
-	}
+/**
+ * Registry façade over the scaffolding machinery in `core/scaffold.ts`. The
+ * registry owns the official template ids; core stays id-agnostic and works
+ * off resolved `Template` definitions.
+ */
+export function create({ cwd, name, template, types }: Options): void {
+	scaffold({ cwd, name, template: definitions[template], types });
 }
 
 export type TemplateMetadata = { name: TemplateType; title: string; description: string };
-export const templates: TemplateMetadata[] = publicTemplateTypes.map((dir) => {
-	const meta_file = path.join(dist_dir, 'templates', dir, 'meta.json');
-	const { title, description } = JSON.parse(fs.readFileSync(meta_file, 'utf8'));
 
-	return {
-		name: dir,
-		title,
-		description
-	};
-});
-
-function write_template_files(template: string, types: LanguageType, name: string, cwd: string) {
-	const dir = path.join(dist_dir, 'templates', template);
-	copy(`${dir}/assets`, cwd, (name: string) => name.replace('DOT-', '.'), kv(name));
-	copy(`${dir}/package.json`, `${cwd}/package.json`, undefined, kv(name));
-
-	const manifest = `${dir}/files.types=${types}.json`;
-	const files = JSON.parse(fs.readFileSync(manifest, 'utf-8')) as File[];
-
-	files.forEach((file) => {
-		const dest = path.join(cwd, file.name);
-		mkdirp(path.dirname(dest));
-		fs.writeFileSync(dest, replace(file.contents, kv(name)));
-	});
-}
-
-function finalize_package_json(cwd: string, name: string) {
-	const pkg_file = path.join(cwd, filePaths.packageJson);
-	const pkg: PackageJSON = JSON.parse(fs.readFileSync(pkg_file, 'utf-8'));
-
-	if (pkg.dependencies) pkg.dependencies = sort_record(pkg.dependencies);
-	if (pkg.devDependencies) pkg.devDependencies = sort_record(pkg.devDependencies);
-	pkg.name = sanitizeName(name, 'package');
-
-	fs.writeFileSync(pkg_file, JSON.stringify(pkg, null, '\t') + '\n');
-}
+// The order of templates here determines the order they are displayed inside the CLI
+export const templates: TemplateMetadata[] = (['minimal', 'demo', 'library', 'addon'] as const).map(
+	(name) => ({
+		name,
+		title: definitions[name].title!,
+		description: definitions[name].description!
+	})
+);

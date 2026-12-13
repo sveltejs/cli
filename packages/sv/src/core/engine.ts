@@ -19,8 +19,8 @@ import {
 	createLoadedAddon,
 	getErrorHint,
 	type Addon,
-	type AddonAnswers,
 	type AddonDefinition,
+	type AddonAnswers,
 	type FileEdit,
 	type LoadedAddon,
 	type OptionValues,
@@ -31,7 +31,7 @@ import { TESTING } from './env.ts';
 import type { Question } from './options.ts';
 import { createWorkspace, type Workspace } from './workspace.ts';
 
-function updatePackages(
+export function updatePackages(
 	dependencies: Array<{ pkg: string; version: string; dev: boolean }>,
 	sv: SvApi
 ): { installNeeded: boolean } {

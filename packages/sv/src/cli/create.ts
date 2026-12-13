@@ -28,12 +28,14 @@ import {
 	packageManagerOption,
 	packageManagerPrompt
 } from '../core/package-manager.ts';
+import { applyTemplate } from '../core/scaffold.ts';
+import type { LanguageType } from '../core/templates.ts';
 import { createWorkspace, type Workspace } from '../core/workspace.ts';
 import {
-	type LanguageType,
-	type TemplateType,
 	create as createKit,
-	templates
+	getTemplate,
+	templates,
+	type TemplateType
 } from '../templates/index.ts';
 import {
 	detectPlaygroundDependencies,
@@ -376,6 +378,13 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 		}
 	}
 
+	await applyTemplate({
+		template: getTemplate(template),
+		cwd: projectPath,
+		types: language,
+		packageManager
+	});
+
 	let argsFormattedAddons: string[] = [];
 	let addOnSuccessfulAddons: LoadedAddon[] = [];
 	let addonSetupResults: Record<string, SetupResult> = {};
@@ -509,6 +518,10 @@ export async function createVirtualWorkspace({
 	override.dependencies = {
 		...packageJson.devDependencies,
 		...packageJson.dependencies,
+		// the template's `package.json` only covers `base`; its definition declares
+		// what it adds on top
+		...getTemplate(template).devDependencies,
+		...getTemplate(template).dependencies,
 		...override.dependencies
 	};
 
