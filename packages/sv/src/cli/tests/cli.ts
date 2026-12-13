@@ -6,6 +6,7 @@ import { parse } from '@sveltejs/sv-utils';
 import * as find from 'empathic/find';
 import { exec } from 'tinyexec';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { removeDirectory } from '../../core/common.ts';
 
 /** Matches `sv@1.2.3`, `sv@0.0.0-next.0`, `sv@1.0.0-rc.1+build.5`. */
 const SV_VERSION_REGEX = /sv@\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?/g;
@@ -17,9 +18,7 @@ const SV_BIN_PATH = path.resolve(ROOT, 'packages', 'sv', 'dist', 'bin.mjs');
 const TEST_DIR = path.resolve(ROOT, 'packages', 'sv', '.test-output', 'cli');
 
 beforeAll(() => {
-	if (fs.existsSync(TEST_DIR)) {
-		fs.rmSync(TEST_DIR, { force: true, recursive: true });
-	}
+	removeDirectory(TEST_DIR);
 });
 
 describe('cli', () => {

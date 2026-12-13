@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import pstree, { type PS } from 'ps-tree';
 import { exec, execSync } from 'tinyexec';
 import type { TestProject } from 'vitest/node';
+import { removeDirectory } from './core/common.ts';
 import { add, type AddonMap, type OptionMap } from './core/engine.ts';
 import { addAllowBuilds } from './core/package-manager.ts';
 import { create } from './create/index.ts';
@@ -30,8 +31,8 @@ type SetupOptions = {
 
 function setup({ cwd, clean = false, variants }: SetupOptions): { templatesDir: string } {
 	const workingDir = path.resolve(cwd);
-	if (clean && fs.existsSync(workingDir)) {
-		fs.rmSync(workingDir, { force: true, recursive: true });
+	if (clean) {
+		removeDirectory(workingDir);
 	}
 
 	// fetch the project types
@@ -65,8 +66,8 @@ function createProject({ cwd, testName, templatesDir }: CreateOptions): CreatePr
 	fs.mkdirSync(testDir, { recursive: true });
 	return ({ testId, variant, clean = true }) => {
 		const targetDir = path.resolve(testDir, testId);
-		if (clean && fs.existsSync(targetDir)) {
-			fs.rmSync(targetDir, { force: true, recursive: true });
+		if (clean) {
+			removeDirectory(targetDir);
 		}
 		const templatePath = path.resolve(templatesDir, variant);
 		fs.cpSync(templatePath, targetDir, { recursive: true, force: true });
