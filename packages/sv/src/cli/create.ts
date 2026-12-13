@@ -28,12 +28,7 @@ import {
 	packageManagerPrompt
 } from '../core/package-manager.ts';
 import { createWorkspace, type Workspace } from '../core/workspace.ts';
-import {
-	type LanguageType,
-	type TemplateType,
-	create as createKit,
-	templates
-} from '../templates/index.ts';
+import { create as createKit, templates } from '../templates/index.ts';
 import {
 	detectPlaygroundDependencies,
 	downloadPlaygroundData,
@@ -41,6 +36,7 @@ import {
 	setupPlaygroundProject,
 	validatePlaygroundUrl
 } from '../templates/playground.ts';
+import type { LanguageType, TemplateType } from '../templates/types.ts';
 import { dist_dir } from '../templates/utils.ts';
 import {
 	addonArgsHandler,

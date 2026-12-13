@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirp } from '../utils.ts';
 
-/** @import { File, LanguageType } from '../index.ts' */
+/** @import { LanguageType } from '../types.ts' */
+/** @import { File } from '../types.ts' */
 
 /**
  * Generates the 'svelte' template (vite-only, no SvelteKit) from create-vite bundled templates.
