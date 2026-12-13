@@ -1,14 +1,18 @@
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
+import * as find from 'empathic/find';
 import { format } from 'oxfmt';
 import oxfmtConfig from '../../../../../oxfmt.config.ts';
 import { mkdirp } from '../utils.ts';
 
-/** @import { File, LanguageType } from '../index.ts' */
+/** @import { File, LanguageType } from '../types.ts' */
 /** @import { PackageJSON } from '../../core/common.ts' */
 
 const pkgRoot = path.resolve(import.meta.dirname, '..', '..', '..');
+const workspaceFile = find.up('pnpm-workspace.yaml', { cwd: import.meta.dirname });
+if (!workspaceFile) throw new Error('could not locate pnpm-workspace.yaml');
+const ROOT = path.dirname(workspaceFile);
 
 /** @param {string} content */
 export function strip_typescript(content) {
@@ -122,9 +126,8 @@ export async function generate_kit_template(dist) {
 
 			if (name === 'package.json') {
 				// `pkgRoot` is `packages/sv/src`; the workspace's `packages/` dir is two levels up
-				const packagesDir = path.resolve(pkgRoot, '..', '..');
 				const getVersion = (/** @type {string} */ pkgDir) => {
-					const pkgPath = path.join(packagesDir, pkgDir, 'package.json');
+					const pkgPath = path.join(ROOT, 'packages', pkgDir, 'package.json');
 					return JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version;
 				};
 				const replaceWorkspace = (

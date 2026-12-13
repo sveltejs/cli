@@ -2,22 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeName } from '@sveltejs/sv-utils';
 import { sort_record, filePaths, type PackageJSON } from '../core/common.ts';
+import { publicTemplateTypes, type File, type LanguageType, type TemplateType } from './types.ts';
 import { mkdirp, copy, dist_dir, replace, kv } from './utils.ts';
-
-const publicTemplateTypes = ['minimal', 'demo', 'library', 'addon'] as const;
-export type TemplateType = (typeof publicTemplateTypes)[number] | 'svelte';
-export type LanguageType = 'typescript' | 'checkjs' | 'none';
 
 export type Options = {
 	cwd: string;
 	name: string;
 	template: TemplateType;
 	types: LanguageType;
-};
-
-export type File = {
-	name: string;
-	contents: string;
 };
 
 export function create({ cwd, ...options }: Options): void {

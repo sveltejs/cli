@@ -1,4 +1,4 @@
-export type { TemplateType, LanguageType } from './templates/index.ts';
+export type { LanguageType, TemplateType } from './templates/types.ts';
 
 export { create } from './templates/index.ts';
 export { add } from './core/engine.ts';
