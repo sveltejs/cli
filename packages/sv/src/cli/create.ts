@@ -13,6 +13,7 @@ import {
 	type OptionValues,
 	type SetupResult
 } from '../core/config.ts';
+import { dist_dir } from '../core/dist.ts';
 import { formatFiles } from '../core/format-files.ts';
 import {
 	AGENT_NAMES,
@@ -41,7 +42,6 @@ import {
 	setupPlaygroundProject,
 	validatePlaygroundUrl
 } from '../templates/playground.ts';
-import { dist_dir } from '../templates/utils.ts';
 import {
 	addonArgsHandler,
 	classifyAddons,

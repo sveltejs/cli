@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as walk from 'empathic/walk';
-import { isNodeError } from '../core/common.ts';
+import { isNodeError } from './common.ts';
 
 /**
  * @returns an absolute path to the `dist` directory
