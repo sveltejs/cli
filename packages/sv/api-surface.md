@@ -270,6 +270,8 @@ type OfficialAddons = {
 };
 type OfficialAddonOptions = OptionMap<OfficialAddons>;
 export declare const officialAddons: OfficialAddons;
+type MaybePromise<T> = Promise<T> | T;
+type Prettify<T> = { [K in keyof T]: T[K] } & unknown;
 type WorkspaceOptions<Args extends OptionDefinition> = OptionValues<Args>;
 type Workspace = {
 	cwd: string;
@@ -429,8 +431,6 @@ type SetupResult = {
 };
 type AddonAnswers = Record<string, OptionValues<any>>;
 type AddonDefinition<Id extends string = string> = Addon<Record<string, Question<any>>, Id>;
-type MaybePromise<T> = Promise<T> | T;
-type Prettify<T> = { [K in keyof T]: T[K] } & unknown;
 type OptionBuilder<T extends OptionDefinition, Values extends Record<string, unknown> = never> = {
 	add<K extends string, const Q extends Question<T & Record<K, Q>>>(
 		key: K,
