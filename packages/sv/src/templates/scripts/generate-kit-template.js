@@ -3,7 +3,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { format } from 'oxfmt';
 import oxfmtConfig from '../../../../../oxfmt.config.ts';
-import { mkdirp } from '../utils.ts';
+import { mkdirp } from '../../core/dist.ts';
 
 /** @import { File, LanguageType } from '../index.ts' */
 /** @import { PackageJSON } from '../../core/common.ts' */
