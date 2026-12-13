@@ -45,9 +45,6 @@ export function generate_kit_template(dist) {
 		const assets = path.join(dir, 'assets');
 		mkdirp(assets);
 
-		const meta_file = path.join(cwd, '.meta.json');
-		if (!fs.existsSync(meta_file)) throw new Error('Template must have a .meta.json file');
-
 		const template_paths = [cwd];
 		if (definition.extends) {
 			const base_template_path = path.resolve(templatesRoot, definition.extends);
