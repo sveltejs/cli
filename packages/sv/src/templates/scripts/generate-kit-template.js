@@ -1,113 +1,80 @@
 import fs from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
-import { parse } from '@sveltejs/sv-utils';
 import { mkdirp } from '../../core/dist.ts';
+import { definitions } from '../index.ts';
 
-/** @import { File, LanguageType } from '../index.ts' */
-/** @import { PackageJSON } from '../../core/common.ts' */
+/** @import { File } from '../../core/scaffold.ts' */
 
-const pkgRoot = path.resolve(import.meta.dirname, '..');
-
-/** @param {string} content */
-export function strip_typescript(content) {
-	let code = stripTypeScriptTypes(content, { mode: 'strip' });
-
-	// `stripTypeScriptTypes` replace types with whitespace which we remove here
-	code = code.replace(/^[ \t]*[a-z]+[ \t]*;[ \t]*$/gm, '');
-
-	// Replace "local import" that ends with ".ts" to ".js"
-	code = code.replace(/import (.+?) from (['"])(.+?)\.ts\2/g, 'import $1 from $2$3.js$2');
-	return parse.script(code).generateCode();
-}
-
-/** @param {string} content */
-export function strip_jsdoc(content) {
-	return content
-		.replace(/ \/\*\*\*\//g, '')
-		.replace(
-			/\/\*\*([\s\S]+?)(@[\s\S]+?)?\*\/([\s\n]+)/g,
-			(match, description, tags, whitespace) => {
-				if (/^\s+(\*\s*)?$/.test(description)) {
-					return '';
-				}
-
-				return `/**${description.replace(/\* $/, '')}*/${whitespace}`;
-			}
-		);
-}
+const pkgRoot = path.resolve(import.meta.dirname, '..', '..');
 
 /**
- * Derive the per-language `package.json` variants from the template's
- * TypeScript-complete `package.json`. `checkjs` only rewrites the tsconfig
- * path in the check scripts; `none` drops typechecking entirely.
- * @param {PackageJSON} pkg
- * @param {string} template
- * @returns {Record<LanguageType, PackageJSON>}
- */
-function package_variants(pkg, template) {
-	const typescript = pkg;
-	const checkjs = structuredClone(pkg);
-	const none = structuredClone(pkg);
-
-	for (const key of ['check', 'check:watch']) {
-		if (typeof checkjs.scripts?.[key] === 'string') {
-			checkjs.scripts[key] = checkjs.scripts[key].replaceAll('./tsconfig.json', './jsconfig.json');
-		}
-	}
-
-	if (none.scripts) {
-		delete none.scripts.check;
-		delete none.scripts['check:watch'];
-	}
-
-	if (none.devDependencies) {
-		delete none.devDependencies['svelte-check'];
-
-		// `typescript` is only a typechecking dependency, except for the
-		// library template where packaging (`svelte-package`) needs it
-		if (template !== 'library') delete none.devDependencies.typescript;
-	}
-
-	return { typescript, checkjs, none };
-}
-
-/**
+ * Bundles every template's TypeScript-complete sources into a single
+ * `files.json` manifest. The language variant a project is created with is
+ * derived from these sources at creation time (`core/scaffold.ts`), so no
+ * stripping or formatting happens here. Binary assets are copied verbatim.
  * @param {string} dist
  */
 export function generate_kit_template(dist) {
-	const templates = fs.readdirSync(pkgRoot, { withFileTypes: true });
+	const templatesRoot = path.resolve(import.meta.dirname, '..');
 
-	for (const entry of templates) {
-		const { name: template } = entry;
-		if (!entry.isDirectory()) continue;
-		if (template === 'tests' || template === 'scripts' || template === 'playground') continue;
-		if (template[0] === '.') continue;
+	const orphan_dirs = fs
+		.readdirSync(templatesRoot, { withFileTypes: true })
+		.filter(
+			(entry) =>
+				entry.isDirectory() &&
+				!entry.name.startsWith('.') &&
+				!['scripts', 'tests'].includes(entry.name) &&
+				!(entry.name in definitions)
+		)
+		.map((entry) => entry.name);
+	if (orphan_dirs.length > 0) {
+		throw new Error(`Template directories without a definition: ${orphan_dirs.join(', ')}`);
+	}
+
+	for (const definition of Object.values(definitions)) {
+		const template = definition.id;
+		const cwd = path.resolve(templatesRoot, template);
+
+		// a definition with neither a directory nor an `extends` contributes no
+		// files at all: `svelte` comes verbatim from create-vite. Definitions that
+		// only extend (e.g. `library` writes its own files via `run`) still bundle
+		// the extended template's files under their own id
+		if (!fs.existsSync(cwd) && !definition.extends) continue;
 
 		const dir = path.join(dist, 'templates', template);
 		const assets = path.join(dir, 'assets');
 		mkdirp(assets);
 
-		const cwd = path.resolve(pkgRoot, template);
-
 		const meta_file = path.join(cwd, '.meta.json');
 		if (!fs.existsSync(meta_file)) throw new Error('Template must have a .meta.json file');
 
-		/** @type {Record<LanguageType, File[]>} */
-		const types = {
-			typescript: [],
-			checkjs: [],
-			none: []
-		};
+		const template_paths = [cwd];
+		if (definition.extends) {
+			const base_template_path = path.resolve(templatesRoot, definition.extends);
+			if (!fs.existsSync(base_template_path)) {
+				throw new Error(`Template '${template}' extends missing template '${definition.extends}'`);
+			}
+			template_paths.unshift(base_template_path);
+		}
+		/** @type {Map<string, string>} */
+		const filesMap = new Map();
+		for (const template_path of template_paths) {
+			if (!fs.existsSync(template_path)) continue;
+			for (const entry of fs.readdirSync(template_path, { recursive: true, withFileTypes: true })) {
+				if (!entry.isFile()) continue;
+				const name = path
+					.relative(template_path, path.join(entry.parentPath, entry.name))
+					.replaceAll(path.sep, '/');
+				filesMap.set(name, path.join(template_path, name));
+			}
+		}
+		const files = Array.from(filesMap)
+			// normalize file order
+			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
-		const files = fs
-			.readdirSync(cwd, { recursive: true, withFileTypes: true })
-			.filter((entry) => entry.isFile())
-			.map(({ parentPath, name }) => path.join(path.relative(cwd, parentPath), name))
-			.sort();
-		for (const name of files) {
-			if (name === '.meta.json') continue;
-
+		/** @type {File[]} */
+		const manifest = [];
+		for (const [name, src] of files) {
 			if (name === 'package.json') {
 				const packagesDir = path.resolve(pkgRoot, '..', '..', '..');
 				const getVersion = (/** @type {string} */ pkgDir) => {
@@ -122,86 +89,29 @@ export function generate_kit_template(dist) {
 					return str.replaceAll(`"${key}": "workspace:*"`, `"${key}": "^${version}"`);
 				};
 
-				let contents = fs.readFileSync(path.join(cwd, name), 'utf8');
+				let contents = fs.readFileSync(src, 'utf8');
 				contents = replaceWorkspace(contents, 'sv', getVersion('sv'));
 				contents = replaceWorkspace(contents, '@sveltejs/sv-utils', getVersion('sv-utils'));
 
-				const variants = package_variants(JSON.parse(contents), template);
+				// also kept as a plain file: the workspace override reads it to
+				// know the template's dependencies before the project exists
 				fs.writeFileSync(path.join(dir, 'package.json'), contents);
-				for (const lang of /** @type {LanguageType[]} */ (['typescript', 'checkjs', 'none'])) {
-					types[lang].push({ name, contents: JSON.stringify(variants[lang], null, '\t') + '\n' });
-				}
+				manifest.push({ name, contents });
 				continue;
 			}
 
-			if (name === 'tsconfig.json' || name === 'jsconfig.json') {
-				const contents = fs.readFileSync(path.join(cwd, name), 'utf8');
-
-				types.typescript.push({ name: 'tsconfig.json', contents });
-				types.checkjs.push({ name: 'jsconfig.json', contents });
-				types.none.push({ name: 'jsconfig.json', contents });
-
+			// code files are language-derived at creation time (`core/scaffold.ts`)
+			if (name === 'tsconfig.json' || /\.(ts|svelte)$/.test(name)) {
+				manifest.push({ name, contents: fs.readFileSync(src, 'utf8') });
 				continue;
 			}
 
-			const contents = fs.readFileSync(path.join(cwd, name), 'utf8');
-
-			// `.d.ts` must be checked before `.ts`
-			if (name.endsWith('.d.ts')) {
-				if (name.endsWith('app.d.ts')) types.checkjs.push({ name, contents });
-				types.typescript.push({ name, contents });
-			} else if (name.endsWith('.ts')) {
-				const js = strip_typescript(contents);
-				const js_name = name.replace(/\.ts$/, '.js');
-
-				types.typescript.push({ name, contents: strip_jsdoc(contents) });
-				types.checkjs.push({ name: js_name, contents: js });
-				types.none.push({ name: js_name, contents: strip_jsdoc(js) });
-			} else if (name.endsWith('.svelte')) {
-				// we jump through some hoops, rather than just using svelte.preprocess,
-				// so that the output preserves the original formatting to the extent
-				// possible (e.g. preserving double line breaks); oxfmt then tidies up
-				// the end result
-				const js_contents = contents.replace(
-					/<script([^>]+)>([\s\S]+?)<\/script>/g,
-					(
-						/** @type {any} */ match,
-						/** @type {string} */ attrs,
-						/** @type {string} */ typescript
-					) => {
-						const stripped = strip_typescript(typescript);
-						const contents = stripped
-							.trim()
-							// indent each line so it sits correctly inside <script>
-							.replace(/^(.)/gm, '\t$1');
-
-						return `<script${attrs.replace(' lang="ts"', '')}>\n${contents}\n</script>`;
-					}
-				);
-
-				types.typescript.push({ name, contents: strip_jsdoc(contents) });
-				types.checkjs.push({ name, contents: js_contents });
-				types.none.push({ name, contents: strip_jsdoc(js_contents) });
-			} else {
-				// catch-all: everything else is saved as-is
-				const dest = path.join(assets, name.replace(/^\./, 'DOT-'));
-				mkdirp(path.dirname(dest));
-				fs.copyFileSync(path.join(cwd, name), dest);
-			}
+			// everything else (dotfiles, images, ...) is shipped as an asset
+			const dest = path.join(assets, name.replace(/^\./, 'DOT-'));
+			mkdirp(path.dirname(dest));
+			fs.copyFileSync(src, dest);
 		}
 
-		fs.copyFileSync(meta_file, path.join(dir, 'meta.json'));
-		fs.writeFileSync(
-			path.join(dir, 'files.types=typescript.json'),
-			JSON.stringify(types.typescript, null, '\t')
-		);
-		fs.writeFileSync(
-			path.join(dir, 'files.types=checkjs.json'),
-			JSON.stringify(types.checkjs, null, '\t')
-		);
-		fs.writeFileSync(
-			path.join(dir, 'files.types=none.json'),
-			JSON.stringify(types.none, null, '\t')
-		);
+		fs.writeFileSync(path.join(dir, 'files.json'), JSON.stringify(manifest, null, '\t'));
 	}
 }
