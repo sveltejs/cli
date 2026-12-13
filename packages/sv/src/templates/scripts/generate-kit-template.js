@@ -76,16 +76,19 @@ function package_variants(pkg, template) {
  * @param {string} dist
  */
 export function generate_kit_template(dist) {
-	const templates = fs.readdirSync(path.resolve(pkgRoot, 'templates'));
+	const templates = fs.readdirSync(pkgRoot, { withFileTypes: true });
 
-	for (const template of templates) {
+	for (const entry of templates) {
+		const { name: template } = entry;
+		if (!entry.isDirectory()) continue;
+		if (template === 'tests' || template === 'scripts' || template === 'playground') continue;
 		if (template[0] === '.') continue;
 
 		const dir = path.join(dist, 'templates', template);
 		const assets = path.join(dir, 'assets');
 		mkdirp(assets);
 
-		const cwd = path.resolve(pkgRoot, 'templates', template);
+		const cwd = path.resolve(pkgRoot, template);
 
 		const meta_file = path.join(cwd, '.meta.json');
 		if (!fs.existsSync(meta_file)) throw new Error('Template must have a .meta.json file');

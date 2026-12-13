@@ -67,9 +67,7 @@ beforeAll(async () => {
  */
 const project_test_map = new Map<string, Array<[string, () => Promise<void>]>>();
 
-const templates = fs.readdirSync(TEMPLATES_DIR) as TemplateType[];
-
-for (const template of templates.filter((t) => t !== 'addon')) {
+for (const template of ['minimal', 'demo', 'library', 'svelte'] satisfies TemplateType[]) {
 	if (template[0] === '.') continue;
 
 	for (const types of ['checkjs', 'typescript', 'none'] as LanguageType[]) {
