@@ -154,7 +154,6 @@ export async function installDependencies(
 const AUDIT_COMMANDS: Partial<Record<AgentName, { command: string; args: string[] }>> = {
 	npm: { command: 'npm', args: ['audit'] },
 	pnpm: { command: 'pnpm', args: ['audit'] },
-	bun: { command: 'bun', args: ['audit'] },
 	deno: { command: 'deno', args: ['audit'] }
 };
 
@@ -182,6 +181,12 @@ export const auditDependencies = async (
 			version.major === 4
 		) {
 			audit = { command: 'yarn', args: ['npm', 'audit'] };
+		}
+	} else if (agent === 'bun') {
+		const version = pm.version({ cwd, packageManager: agent });
+		// Before 1.2.15, `bun audit` can run a script, local file, or dependency binary.
+		if (version?.major === 1 && isVersionUnsupportedBelow(version.version, '1.2.15') === false) {
+			audit = { command: 'bun', args: ['audit'] };
 		}
 	}
 	if (!audit) return;

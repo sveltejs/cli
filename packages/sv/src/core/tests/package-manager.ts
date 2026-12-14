@@ -18,7 +18,7 @@ function auditResult(exitCode: number, lines: string[] = []) {
 	} as unknown as ReturnType<typeof exec>);
 }
 
-function yarnVersion(major: number, minor = 0, patch = 0) {
+function packageManagerVersion(major: number, minor = 0, patch = 0) {
 	vi.mocked(pm.version).mockReturnValue({
 		major,
 		minor,
@@ -38,7 +38,7 @@ describe('auditDependencies', () => {
 		[3, 0, ['npm', 'audit']],
 		[4, 0, ['npm', 'audit']]
 	])('uses the builtin for Yarn %s.%s', async (major, minor, args) => {
-		yarnVersion(major, minor);
+		packageManagerVersion(major, minor);
 		auditResult(0);
 
 		await expect(auditDependencies('yarn', '/project')).resolves.toBeUndefined();
@@ -57,7 +57,7 @@ describe('auditDependencies', () => {
 		[2, 3],
 		[5, 0]
 	])('skips Yarn %s.%s without a known audit builtin', async (major, minor) => {
-		yarnVersion(major, minor);
+		packageManagerVersion(major, minor);
 
 		await expect(auditDependencies('yarn', '/project')).resolves.toBeUndefined();
 
@@ -72,7 +72,46 @@ describe('auditDependencies', () => {
 		expect(exec).not.toHaveBeenCalled();
 	});
 
-	it.each<AgentName>(['npm', 'pnpm', 'bun', 'deno'])(
+	it.each([
+		[1, 2, 15],
+		[1, 2, 16],
+		[1, 3, 0]
+	])('uses the builtin for Bun %s.%s.%s', async (major, minor, patch) => {
+		packageManagerVersion(major, minor, patch);
+		auditResult(1, ['vulnerability report']);
+
+		await expect(auditDependencies('bun', '/project')).resolves.toBe('vulnerability report');
+
+		expect(pm.version).toHaveBeenCalledWith({ cwd: '/project', packageManager: 'bun' });
+		expect(exec).toHaveBeenCalledExactlyOnceWith('bun', ['audit'], {
+			nodeOptions: { cwd: '/project' },
+			throwOnError: false
+		});
+	});
+
+	it.each([
+		[0, 8, 0],
+		[1, 0, 0],
+		[1, 1, 99],
+		[1, 2, 14],
+		[2, 0, 0]
+	])('skips Bun %s.%s.%s without a known audit builtin', async (major, minor, patch) => {
+		packageManagerVersion(major, minor, patch);
+
+		await expect(auditDependencies('bun', '/project')).resolves.toBeUndefined();
+
+		expect(exec).not.toHaveBeenCalled();
+	});
+
+	it('skips Bun when version detection fails', async () => {
+		vi.mocked(pm.version).mockReturnValue(undefined);
+
+		await expect(auditDependencies('bun', '/project')).resolves.toBeUndefined();
+
+		expect(exec).not.toHaveBeenCalled();
+	});
+
+	it.each<AgentName>(['npm', 'pnpm', 'deno'])(
 		'preserves %s audits and their reports',
 		async (agent) => {
 			auditResult(1, ['vulnerability report']);
@@ -88,7 +127,7 @@ describe('auditDependencies', () => {
 	);
 
 	it('reports Berry audit failures without falling back to yarn audit', async () => {
-		yarnVersion(4);
+		packageManagerVersion(4);
 		auditResult(1, ['audit unavailable']);
 
 		await expect(auditDependencies('yarn', '/project')).resolves.toBe('audit unavailable');
