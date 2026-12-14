@@ -47,4 +47,19 @@ describe('teardown', () => {
 		expect(fs.existsSync(path.join(cwd, '.svelte-kit'))).toBe(false);
 		expect(executeLocal).not.toHaveBeenCalled();
 	});
+
+	it('skips sync while a svelte.config file has not been moved yet', async () => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-migrate-sveltekit-3-'));
+		testDirectories.push(cwd);
+		fs.writeFileSync(path.join(cwd, 'svelte.config.ts'), 'export default {};');
+
+		const executeLocal = vi.fn();
+		await migration.teardown!({
+			cwd,
+			dependenciesInstalled: true,
+			executeLocal
+		});
+
+		expect(executeLocal).not.toHaveBeenCalled();
+	});
 });
