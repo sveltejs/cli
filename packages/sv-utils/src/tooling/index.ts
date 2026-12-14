@@ -66,7 +66,18 @@ export function serializeScript(
 			indent: guessIndentString(previousContent)
 		}
 	);
-	return code.replaceAll(SCRIPT_CLOSE_SAFE, SCRIPT_CLOSE);
+	return preserve_eof_newline(code.replaceAll(SCRIPT_CLOSE_SAFE, SCRIPT_CLOSE), previousContent);
+}
+
+/**
+ * esrap only emits the text of printed nodes, so a round-trip through
+ * `parse(...).generateCode()` would drop the source's final newline. Preserve
+ * it when the caller passed the original content.
+ * @param {string} code
+ * @param {string} [previousContent]
+ */
+function preserve_eof_newline(code: string, previousContent?: string): string {
+	return previousContent?.endsWith('\n') && !code.endsWith('\n') ? code + '\n' : code;
 }
 
 export function parseCss(content: string): SvelteAst.CSS.StyleSheetBase {
@@ -272,9 +283,8 @@ export function parseSvelte(content: string): SvelteAst.Root {
 }
 
 export function serializeSvelte(ast: SvelteAst.SvelteNode, previousContent?: string): string {
-	return sveltePrint(ast, {
-		indent: guessIndentString(previousContent)
-	}).code;
+	const { code } = sveltePrint(ast, { indent: guessIndentString(previousContent) });
+	return preserve_eof_newline(code, previousContent);
 }
 
 export function parseToml(content: string): toml.TomlTable {

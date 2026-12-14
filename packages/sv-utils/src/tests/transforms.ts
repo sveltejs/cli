@@ -78,6 +78,14 @@ describe('transforms', () => {
 			expect(result).toBe('this is not valid {{{ js');
 			expect(caught).toBe(true);
 		});
+
+		it('preserves the trailing newline of the source', () => {
+			expect(transforms.script(() => {})('const x = 1;\n')).toBe('const x = 1;\n');
+		});
+
+		it('does not add a trailing newline the source lacks', () => {
+			expect(transforms.script(() => {})('const x = 1;')).toBe('const x = 1;');
+		});
 	});
 
 	describe('svelte', () => {
@@ -94,6 +102,14 @@ describe('transforms', () => {
 				}
 			})(input);
 			expect(result).toContain('world');
+		});
+
+		it('preserves the trailing newline of the source', () => {
+			expect(transforms.svelte(() => {})('<p>hello</p>\n')).toBe('<p>hello</p>\n');
+		});
+
+		it('does not add a trailing newline the source lacks', () => {
+			expect(transforms.svelte(() => {})('<p>hello</p>')).toBe('<p>hello</p>');
 		});
 
 		it('preserves styles with a lang attribute', () => {
