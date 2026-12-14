@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
-import { format } from 'oxfmt';
-import oxfmtConfig from '../../../../../oxfmt.config.ts';
+import { parse } from '@sveltejs/sv-utils';
 import { mkdirp } from '../../core/dist.ts';
 
 /** @import { File, LanguageType } from '../index.ts' */
@@ -19,7 +18,7 @@ export function strip_typescript(content) {
 
 	// Replace "local import" that ends with ".ts" to ".js"
 	code = code.replace(/import (.+?) from (['"])(.+?)\.ts\2/g, 'import $1 from $2$3.js$2');
-	return code;
+	return parse.script(code).generateCode();
 }
 
 /** @param {string} content */
@@ -36,20 +35,6 @@ export function strip_jsdoc(content) {
 				return `/**${description.replace(/\* $/, '')}*/${whitespace}`;
 			}
 		);
-}
-
-/**
- * @param {string} string
- * @param {RegExp} regexp
- * @param {(m: any, attrs: string, typescript: string) => Promise<string>} replacer
- */
-async function replace_async(string, regexp, replacer) {
-	const replacements = await Promise.all(
-		// @ts-ignore
-		Array.from(string.matchAll(regexp), (match) => replacer(...match))
-	);
-	let i = 0;
-	return string.replace(regexp, () => replacements[i++]);
 }
 
 /**
@@ -90,7 +75,7 @@ function package_variants(pkg, template) {
 /**
  * @param {string} dist
  */
-export async function generate_kit_template(dist) {
+export function generate_kit_template(dist) {
 	const templates = fs.readdirSync(path.resolve(pkgRoot, 'templates'));
 
 	for (const template of templates) {
@@ -163,7 +148,7 @@ export async function generate_kit_template(dist) {
 				if (name.endsWith('app.d.ts')) types.checkjs.push({ name, contents });
 				types.typescript.push({ name, contents });
 			} else if (name.endsWith('.ts')) {
-				const js = (await format('file.js', strip_typescript(contents), oxfmtConfig)).code;
+				const js = strip_typescript(contents);
 				const js_name = name.replace(/\.ts$/, '.js');
 
 				types.typescript.push({ name, contents: strip_jsdoc(contents) });
@@ -174,17 +159,15 @@ export async function generate_kit_template(dist) {
 				// so that the output preserves the original formatting to the extent
 				// possible (e.g. preserving double line breaks); oxfmt then tidies up
 				// the end result
-				const js_contents = await replace_async(
-					contents,
+				const js_contents = contents.replace(
 					/<script([^>]+)>([\s\S]+?)<\/script>/g,
-					async (
-						/** @type {any} */ m,
+					(
+						/** @type {any} */ match,
 						/** @type {string} */ attrs,
 						/** @type {string} */ typescript
 					) => {
 						const stripped = strip_typescript(typescript);
-						const { code: formatted } = await format('file.js', stripped, oxfmtConfig);
-						const contents = formatted
+						const contents = stripped
 							.trim()
 							// indent each line so it sits correctly inside <script>
 							.replace(/^(.)/gm, '\t$1');
