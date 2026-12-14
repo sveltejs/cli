@@ -18,7 +18,7 @@ export function strip_typescript(content) {
 	code = code.replace(/^[ \t]*[a-z]+[ \t]*;[ \t]*$/gm, '');
 
 	// Replace "local import" that ends with ".ts" to ".js"
-	code = code.replace(/import (.+?) from ['"](.+?)\.ts['"]/g, 'import $1 from "$2.js"');
+	code = code.replace(/import (.+?) from (['"])(.+?)\.ts\2/g, 'import $1 from $2$3.js$2');
 	return code;
 }
 
