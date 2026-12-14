@@ -50,8 +50,14 @@ async function migrateSeparateConfigs(svelte: string, vite: string) {
 	} as unknown as SvApi;
 
 	try {
-		await svelteConfigTask.run({ cwd, sv } as never);
+		let error: unknown;
+		try {
+			await svelteConfigTask.run({ cwd, sv } as never);
+		} catch (err) {
+			error = err;
+		}
 		return {
+			error,
 			svelteConfigExists: fs.existsSync(sveltePath),
 			viteConfig: fs.readFileSync(vitePath, 'utf8')
 		};
@@ -80,10 +86,60 @@ export default defineConfig({
 `
 		);
 
+		expect(result.error).toBeUndefined();
 		expect(() => parse.script(result.viteConfig)).not.toThrow();
 		expect(result.viteConfig).toContain("const docs2 = { base: '/docs' }");
 		expect(result.viteConfig).toContain('plugins: [docs(), sveltekit({ paths: docs2 })]');
 		expect(result.svelteConfigExists).toBe(false);
+	});
+});
+
+describe('svelte-config: config shapes that cannot be moved', () => {
+	const vite = `import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({ plugins: [sveltekit()] });
+`;
+
+	test.each([
+		{
+			shape: 'a named default export',
+			svelte: `const config = { kit: { alias: { $x: 'src/x' } } };
+
+export { config as default };
+`,
+			reason: 'its config is not exported with `export default`'
+		},
+		{
+			shape: '`kit` set to a variable',
+			svelte: `const kit = { alias: { $x: 'src/x' } };
+
+export default { kit };
+`,
+			reason: '`kit` is not an object literal'
+		},
+		{
+			shape: 'a spread in `kit`',
+			svelte: `const shared = { alias: { $x: 'src/x' } };
+
+export default { kit: { ...shared } };
+`,
+			reason: 'it spreads another object into `kit`'
+		},
+		{
+			shape: 'a spread in the config',
+			svelte: `const base = { compilerOptions: { runes: true } };
+
+export default { ...base, kit: {} };
+`,
+			reason: 'it spreads another object into the config'
+		}
+	])('stops without changing files for $shape', async ({ svelte, reason }) => {
+		const result = await migrateSeparateConfigs(svelte, vite);
+
+		expect(String(result.error)).toContain(`Cannot migrate 'svelte.config.ts' because ${reason}.`);
+		expect(result.svelteConfigExists).toBe(true);
+		expect(result.viteConfig).toBe(vite);
 	});
 });
 

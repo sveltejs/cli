@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
 	js,
 	parse,
@@ -13,11 +15,24 @@ import { addMigrationTask } from '../../../migration-task.ts';
 // matches `svelte.config`, optionally with a (m/c)js/ts extension, at the end of an import source
 const SVELTE_CONFIG_IMPORT = /(^|\/)svelte\.config(\.[mc]?[jt]s)?$/;
 
+// the same files `svelteConfig.find` looks for
+const SVELTE_CONFIG_FILES = ['svelte.config.js', 'svelte.config.ts'];
+
 export default defineMigrationTask({
 	id: 'svelte-config',
 	description: 'Migrate svelte.config.* to vite.config.*',
 	run: ({ sv, cwd }) => {
 		const configSource = svelteConfig.find(cwd);
+
+		// SvelteKit 3 won't start while a `svelte.config` file exists, so don't skip one we can't read
+		if (configSource?.kind !== 'svelte') {
+			const unreadConfig = SVELTE_CONFIG_FILES.find((file) => fs.existsSync(path.join(cwd, file)));
+			if (unreadConfig) {
+				throw new Error(
+					`Cannot migrate '${unreadConfig}' because its config is not exported with \`export default\`. Change the export and run the migration again.`
+				);
+			}
+		}
 
 		if (!configSource) return; // no config found
 		if (configSource.kind === 'vite') {
@@ -29,6 +44,14 @@ export default defineMigrationTask({
 
 		const originalConfigObject = svelteConfig.read(cwd);
 		if (!originalConfigObject) return;
+
+		// stop before deleting anything, otherwise the options in a spread or a `kit` variable are lost
+		const unsupportedShape = findUnsupportedShape(originalConfigObject);
+		if (unsupportedShape) {
+			throw new Error(
+				`Cannot migrate '${configSource.path}' because ${unsupportedShape}. Write these options out in the config object and run the migration again.`
+			);
+		}
 
 		// delete the original config file, so that the we will use the vite config afterwards
 		sv.removeFile(configSource.path);
@@ -374,4 +397,22 @@ function findDisabledCheckOrigin(value: AstTypes.ObjectExpression): AstTypes.Pro
 	return property?.value.type === 'Literal' && property.value.value === false
 		? property
 		: undefined;
+}
+
+/** Describes the first part of the config that can't be moved option by option, if any. */
+function findUnsupportedShape(original: {
+	config: AstTypes.ObjectExpression;
+	// `svelteConfig.read` types this as an object, but `kit` can be set to any expression
+	kit: AstTypes.Node;
+}): string | undefined {
+	if (original.config.properties.some((prop) => prop.type === 'SpreadElement')) {
+		return 'it spreads another object into the config';
+	}
+	if (original.kit.type !== 'ObjectExpression') {
+		return '`kit` is not an object literal';
+	}
+	if (original.kit.properties.some((prop) => prop.type === 'SpreadElement')) {
+		return 'it spreads another object into `kit`';
+	}
+	return undefined;
 }
