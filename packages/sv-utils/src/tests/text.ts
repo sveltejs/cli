@@ -49,7 +49,7 @@ describe('text.add', () => {
 		).toBe('# line 1\n# line 2\nDATABASE_URL="libsql://..."\n');
 	});
 
-	it('key-only (gitignore style)', () => {
+	it('key-only', () => {
 		expect(add('', '*.db')).toBe('*.db\n');
 	});
 
@@ -61,19 +61,33 @@ describe('text.add', () => {
 		expect(add('FOO=bar\n', 'BAZ', { value: 'qux' })).toBe('FOO=bar\nBAZ=qux\n');
 	});
 
-	it('skips duplicate gitignore entry', () => {
+	it('skips duplicate key-only entry', () => {
 		const content = '*.db\n';
 		expect(add(content, '*.db')).toBe(content);
 	});
 
-	it('adds a gitignore entry mentioned only in a comment or a longer pattern', () => {
-		const content = '# test-results\ntest-results-old\n';
-		expect(add(content, 'test-results')).toBe(content + 'test-results\n');
+	it('key-only does not match substrings or comments', () => {
+		expect(add('# test-results\n', 'test-results')).toBe('# test-results\ntest-results\n');
+		expect(add('test-results-old\n', 'test-results')).toBe('test-results-old\ntest-results\n');
+		expect(add('test-results/\n', 'test-results')).toBe('test-results/\ntest-results\n');
 	});
 
-	it('skips a duplicate gitignore entry with CRLF line endings', () => {
-		const content = 'test-results\r\n';
+	it('key-only matches the exact line only', () => {
+		expect(add('test-results \n', 'test-results')).toBe('test-results \ntest-results\n');
+	});
+
+	it('skips a duplicate key-only entry in the middle of the file', () => {
+		const content = 'a\ntest-results\nb\n';
 		expect(add(content, 'test-results')).toBe(content);
+	});
+
+	it('skips a duplicate key-only entry with CRLF line endings', () => {
+		const content = 'a\r\ntest-results\r\n';
+		expect(add(content, 'test-results')).toBe(content);
+	});
+
+	it('appends with the content line ending', () => {
+		expect(add('a\r\n', 'test-results')).toBe('a\r\ntest-results\r\n');
 	});
 
 	it('trims key whitespace', () => {
@@ -116,5 +130,11 @@ describe('text.set', () => {
 
 	it('appends missing key', () => {
 		expect(set('FOO=bar\n', 'BAZ', { value: 'qux' })).toBe('FOO=bar\nBAZ=qux\n');
+	});
+
+	it('preserves CRLF line endings', () => {
+		expect(set('PORT=3000\r\nOTHER=1\r\n', 'PORT', { value: '5173' })).toBe(
+			'PORT=5173\r\nOTHER=1\r\n'
+		);
 	});
 });

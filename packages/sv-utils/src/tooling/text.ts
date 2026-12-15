@@ -22,13 +22,14 @@ export function add(
 	key = key.trim();
 	const { value, comment, separator } = options ?? {};
 	const dataLine = value !== undefined ? `${key}=${value}` : key;
+	const contentLines = content.split(/\r?\n/);
 
 	// key=value style: skip if KEY= already present (handles spaces around =)
 	if (value !== undefined) {
-		if (content.split('\n').some((line) => line.split('=')[0].trim() === key)) return content;
+		if (contentLines.some((line) => line.split('=')[0].trim() === key)) return content;
 	} else {
-		// key-only (gitignore style): skip if line already present
-		if (content.split(/\r?\n/).includes(key)) return content;
+		// key-only: skip if the line is already present
+		if (contentLines.includes(key)) return content;
 	}
 
 	// Normalize comment to CommentEntry[]
@@ -64,12 +65,12 @@ export function set(
 ): string {
 	key = key.trim();
 	const value = options?.value;
-	const lines = content.split('\n');
+	const lines = content.split(/\r?\n/);
 	const index =
 		value === undefined ? -1 : lines.findIndex((line) => line.split('=')[0].trim() === key);
 	if (index === -1) return add(content, key, options);
 	lines[index] = `${key}=${value}`;
-	return lines.join('\n');
+	return lines.join(eol(content));
 }
 
 function normalizeComments(comment: CommentOption | undefined): CommentEntry[] {
@@ -82,6 +83,12 @@ function normalizeComments(comment: CommentOption | undefined): CommentEntry[] {
 }
 
 function append(existing: string, line: string): string {
-	const base = !existing.length || existing.endsWith('\n') ? existing : existing + '\n';
-	return base + line + '\n';
+	const newline = eol(existing);
+	const base = !existing.length || existing.endsWith('\n') ? existing : existing + newline;
+	return base + line + newline;
+}
+
+/** Line terminator to append with, so a CRLF file doesn't end up with mixed endings. */
+function eol(content: string): string {
+	return content.includes('\r\n') ? '\r\n' : '\n';
 }
