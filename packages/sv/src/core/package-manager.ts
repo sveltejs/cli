@@ -130,14 +130,14 @@ export async function installDependencies(
 
 	const exitCode = proc.exitCode ?? 0;
 	if (exitCode === 0) {
-		const report = await auditDependencies(agent, cwd);
+		const report = auditDependencies(agent, cwd);
 		task.success(`Successfully installed dependencies with ${color.command(agent)}`);
 		if (report) p.log.warn(report);
 		return true;
 	}
 
 	if (agent === 'pnpm' && output.join('\n').includes('ERR_PNPM_IGNORED_BUILDS')) {
-		const report = await auditDependencies(agent, cwd);
+		const report = auditDependencies(agent, cwd);
 		task.success(`Installed dependencies with ${color.command(agent)}`);
 		p.log.warn(
 			`Some build scripts were skipped. Run ${color.command(`${agent} approve-builds`)} to approve them.`
@@ -201,29 +201,23 @@ function resolveAudit(agent: AgentName, cwd: string): { args: string[] } | undef
  * is responsible for logging it. A clean audit (and any failure, e.g. being offline) yields
  * `undefined`: the audit is best-effort and never affects the install result.
  */
-export const auditDependencies = async (
-	agent: AgentName,
-	cwd: string
-): Promise<string | undefined> => {
+export const auditDependencies = (agent: AgentName, cwd: string): string | undefined => {
 	const command = resolveAudit(agent, cwd);
 	if (!command) return;
 
-	const proc = exec(agent, command.args, { nodeOptions: { cwd }, throwOnError: false });
-
-	const output: string[] = [];
 	try {
-		for await (const line of proc) {
-			output.push(line);
-		}
+		const { exitCode, stdout, stderr } = execSync(agent, command.args, {
+			nodeOptions: { cwd },
+			throwOnError: false
+		});
+		const report = `${stdout}\n${stderr}`.trim();
+
+		// a clean audit is silent, anything the audit prints on a non-zero exit is reported as-is
+		return exitCode !== 0 && report ? report : undefined;
 	} catch {
-		// fall through to exit-code handling below
+		// a spawn failure stays silent: the audit is best-effort and never affects the install result
+		return;
 	}
-
-	const { exitCode = 0 } = proc;
-	const report = output.join('\n').trim();
-
-	// a clean audit is silent, anything the audit prints on a non-zero exit is reported as-is
-	if (exitCode !== 0 && report) return report;
 };
 
 export async function detectPackageManager(cwd: string): Promise<AgentName> {
