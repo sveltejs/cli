@@ -36,7 +36,7 @@ The migration is divided into these tasks:
 
 - `package-json` (prerequisite) updates package versions for SvelteKit 3.
 - `tsconfig` (prerequisite) extends the generated `$app/tsconfig` instead of `.svelte-kit/tsconfig.json`.
-- `svelte-config` (prerequisite) moves supported configuration from `svelte.config.*` into `vite.config.*` and updates imports of the old config where possible.
+- `svelte-config` moves supported configuration from `svelte.config.*` into `vite.config.*` and updates imports of the old config where possible.
 - `environment` replaces legacy environment modules with `$app/env` and creates `src/env.js` or `src/env.ts` declarations when needed.
 - `paths` migrates deprecated `$app/paths` APIs and path types.
 - `external-redirects` opts external redirects into the new redirect behavior.
