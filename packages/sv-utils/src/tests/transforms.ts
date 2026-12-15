@@ -18,6 +18,24 @@ describe('transforms', () => {
 			expect(transforms.json(() => false)(input)).toBe(false);
 		});
 
+		it('preserves trailing newline', () => {
+			const input = '{"name":"old"}\n';
+			const result = transforms.json(({ data }) => {
+				data.name = 'new';
+			})(input);
+
+			expect(result).toBe('{\n\t"name": "new"\n}\n');
+		});
+
+		it('does not add a trailing newline when the source had none', () => {
+			const input = '{"name":"old"}';
+			const result = transforms.json(({ data }) => {
+				data.name = 'new';
+			})(input);
+
+			expect(result).toBe('{\n\t"name": "new"\n}');
+		});
+
 		it('onError: calls handler and returns original content', () => {
 			const input = 'not: json';
 			let caught = false;

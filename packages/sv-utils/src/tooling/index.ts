@@ -153,7 +153,7 @@ export function serializeJson(originalInput: string, data: unknown): string {
 	// if indentString contains whitespaces, count them
 	if (indentString && indentString.includes(' ')) spaces = (indentString.match(/ /g) || []).length;
 
-	return fleece.stringify(data, { spaces });
+	return preserve_eof_newline(fleece.stringify(data, { spaces }), originalInput);
 }
 
 // Sourced from `golden-fleece`
