@@ -17,7 +17,7 @@ import {
 } from '@sveltejs/sv-utils';
 import { Option } from 'commander';
 import * as find from 'empathic/find';
-import { exec } from 'tinyexec';
+import { exec, execSync } from 'tinyexec';
 import { satisfies } from 'verkit';
 import { errorAndExit } from './common.ts';
 
@@ -155,11 +155,11 @@ export async function installDependencies(
 /**
  * `package-manager-detector` has no audit command, so agents with a supported equivalent are resolved here.
  */
-type AuditRule = { args: string[]; range?: string };
+type AuditRule = { args: string[]; range?: string; configCheck?: string[] };
 
 const AUDIT_RULES: Partial<Record<AgentName, AuditRule[]>> = {
-	npm: [{ args: ['audit'] }],
-	pnpm: [{ args: ['audit'] }],
+	npm: [{ args: ['audit'], configCheck: ['config', 'get', 'audit'] }],
+	pnpm: [{ args: ['audit'], configCheck: ['config', 'get', 'audit'] }],
 	deno: [{ args: ['audit'] }],
 	yarn: [
 		{ args: ['audit'], range: '>=1.12.0 <2.0.0' },
@@ -167,6 +167,19 @@ const AUDIT_RULES: Partial<Record<AgentName, AuditRule[]>> = {
 	],
 	bun: [{ args: ['audit'], range: '>=1.2.15 <2.0.0' }]
 };
+
+function isAuditDisabled(agent: AgentName, check: string[], cwd: string): boolean {
+	try {
+		const { exitCode, stdout } = execSync(agent, check, {
+			nodeOptions: { cwd },
+			throwOnError: false
+		});
+		return exitCode === 0 && stdout.trim() === 'false';
+	} catch {
+		// a missing or broken config command must not disable auditing
+		return false;
+	}
+}
 
 function resolveAudit(agent: AgentName, cwd: string): { args: string[] } | undefined {
 	const rules = AUDIT_RULES[agent];
@@ -177,8 +190,9 @@ function resolveAudit(agent: AgentName, cwd: string): { args: string[] } | undef
 	if (needsVersion && !version) return;
 
 	for (const rule of rules) {
-		if (!rule.range) return { args: rule.args };
-		if (version && satisfies(version.version, rule.range)) return { args: rule.args };
+		if (rule.range && !(version && satisfies(version.version, rule.range))) continue;
+		if (rule.configCheck && isAuditDisabled(agent, rule.configCheck, cwd)) return;
+		return { args: rule.args };
 	}
 }
 
