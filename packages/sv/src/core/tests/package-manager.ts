@@ -1,21 +1,35 @@
 import { pm, type AgentName } from '@sveltejs/sv-utils';
-import { exec } from 'tinyexec';
+import { exec, execSync } from 'tinyexec';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditDependencies } from '../package-manager.ts';
 
-vi.mock('tinyexec', () => ({ exec: vi.fn() }));
+vi.mock('tinyexec', () => ({ exec: vi.fn(), execSync: vi.fn() }));
 vi.mock('@sveltejs/sv-utils', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@sveltejs/sv-utils')>();
 	return { ...actual, pm: { ...actual.pm, version: vi.fn() } };
 });
 
-function auditResult(exitCode: number, lines: string[] = []) {
-	vi.mocked(exec).mockReturnValue({
+function execResult(exitCode: number, lines: string[] = []) {
+	return {
 		exitCode,
 		async *[Symbol.asyncIterator]() {
 			yield* await Promise.resolve(lines);
 		}
-	} as unknown as ReturnType<typeof exec>);
+	} as unknown as ReturnType<typeof exec>;
+}
+
+function configResult(exitCode: number, stdout: string) {
+	return { exitCode, stdout } as unknown as ReturnType<typeof execSync>;
+}
+
+function auditResult(exitCode: number, lines: string[] = []) {
+	vi.mocked(exec).mockReturnValue(execResult(exitCode, lines));
+}
+
+/** The audit-opt-out query goes through `execSync`, the audit itself through `exec`. */
+function routeExec(config: ReturnType<typeof configResult>, audit: ReturnType<typeof execResult>) {
+	vi.mocked(execSync).mockReturnValue(config);
+	vi.mocked(exec).mockReturnValue(audit);
 }
 
 function packageManagerVersion(major: number, minor = 0, patch = 0) {
@@ -111,18 +125,73 @@ describe('auditDependencies', () => {
 		expect(exec).not.toHaveBeenCalled();
 	});
 
-	it.each<AgentName>(['npm', 'pnpm', 'deno'])(
-		'preserves %s audits and their reports',
+	it('preserves deno audits and their reports', async () => {
+		auditResult(1, ['vulnerability report']);
+
+		await expect(auditDependencies('deno', '/project')).resolves.toBe('vulnerability report');
+
+		expect(pm.version).not.toHaveBeenCalled();
+		expect(exec).toHaveBeenCalledExactlyOnceWith('deno', ['audit'], {
+			nodeOptions: { cwd: '/project' },
+			throwOnError: false
+		});
+	});
+
+	it.each<AgentName>(['npm', 'pnpm'])(
+		'skips the %s audit when auditing is disabled in its config',
 		async (agent) => {
-			auditResult(1, ['vulnerability report']);
+			routeExec(configResult(0, 'false\n'), execResult(1, ['vulnerability report']));
+
+			await expect(auditDependencies(agent, '/project')).resolves.toBeUndefined();
+
+			expect(execSync).toHaveBeenCalledExactlyOnceWith(agent, ['config', 'get', 'audit'], {
+				nodeOptions: { cwd: '/project' },
+				throwOnError: false
+			});
+			expect(exec).not.toHaveBeenCalled();
+		}
+	);
+
+	it.each<AgentName>(['npm', 'pnpm'])(
+		'audits %s when its config setting is not an explicit false',
+		async (agent) => {
+			routeExec(configResult(0, 'true\n'), execResult(1, ['vulnerability report']));
 
 			await expect(auditDependencies(agent, '/project')).resolves.toBe('vulnerability report');
 
-			expect(pm.version).not.toHaveBeenCalled();
+			expect(execSync).toHaveBeenCalledExactlyOnceWith(agent, ['config', 'get', 'audit'], {
+				nodeOptions: { cwd: '/project' },
+				throwOnError: false
+			});
 			expect(exec).toHaveBeenCalledExactlyOnceWith(agent, ['audit'], {
 				nodeOptions: { cwd: '/project' },
 				throwOnError: false
 			});
+		}
+	);
+
+	it.each<AgentName>(['npm', 'pnpm'])(
+		'audits %s when its config setting is unset',
+		async (agent) => {
+			routeExec(configResult(0, ''), execResult(1, ['vulnerability report']));
+
+			await expect(auditDependencies(agent, '/project')).resolves.toBe('vulnerability report');
+
+			expect(exec).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.each<AgentName>(['npm', 'pnpm'])(
+		'audits %s when the config query fails or prints garbage (fail open)',
+		async (agent) => {
+			for (const config of [configResult(1, 'npm error'), configResult(0, 'not-a-bool')]) {
+				routeExec(config, execResult(1, ['vulnerability report']));
+				vi.mocked(exec).mockClear();
+
+				await expect(auditDependencies(agent, '/project')).resolves.toBe('vulnerability report');
+
+				expect(exec).toHaveBeenCalledTimes(1);
+			}
 		}
 	);
 
