@@ -349,3 +349,67 @@ describe('--package-manager', () => {
 		expect(result.stdout).toContain('cannot be used together');
 	});
 });
+
+describe('non-interactive stdin', () => {
+	// `stdio: ['ignore', ...]` closes stdin: prompts can never be answered
+	const runClosedStdin = (args: string[], cwd?: string) =>
+		exec('node', [SV_BIN_PATH, ...args], {
+			nodeOptions: { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
+		});
+
+	it(
+		'replaying the printed command with closed stdin creates the project',
+		{ timeout: 120_000 },
+		async () => {
+			// like an agent would: `sv create .` with flags (as if the user picked
+			// no add-ons), then replay the suggested command in a fresh directory
+			const firstDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-replay-'));
+			const first = await runClosedStdin(
+				['create', '.', '--template', 'minimal', '--types', 'ts', '--no-add-ons', '--no-install'],
+				firstDir
+			);
+			expect(first.exitCode, `${first.stdout}\n${first.stderr}`).toBe(0);
+
+			const readme = fs.readFileSync(path.join(firstDir, 'README.md'), 'utf-8');
+			const lines = readme.split('\n');
+			const commandIndex = lines.findIndex((line) => line.includes('# recreate this project'));
+			expect(commandIndex).toBeGreaterThan(-1);
+			const printed = lines[commandIndex + 1]
+				.trim()
+				.split(/\s+/)
+				.filter((token) => token !== 'npx' && !token.startsWith('sv@'));
+			expect(printed[0]).toBe('create');
+			// the printed command must not require prompts itself
+			expect(printed).toContain('--no-add-ons');
+
+			const replayDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-replay-'));
+			const replay = await runClosedStdin(printed, replayDir);
+			expect(replay.exitCode, `${replay.stdout}\n${replay.stderr}`).toBe(0);
+			expect(fs.existsSync(path.join(replayDir, 'package.json'))).toBe(true);
+		}
+	);
+
+	it('exits nonzero with a diagnostic when a prompt hits closed stdin', async () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-eof-'));
+		// no path argument -> the directory prompt cannot be answered
+		const result = await runClosedStdin(['create'], dir);
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout).toContain('No terminal is attached');
+		expect(result.stdout).toContain('Where would you like your project to be created?');
+		expect(result.stdout).toContain('Pass the project path');
+	});
+
+	it('fails clearly when the target directory is not empty', async () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-nonempty-'));
+		fs.writeFileSync(path.join(dir, 'PROMPT.md'), 'fixture\n');
+		const result = await runClosedStdin(
+			['create', '.', '--template', 'minimal', '--types', 'ts', '--no-install'],
+			dir
+		);
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout).toContain('No terminal is attached');
+		expect(result.stdout).toContain('Directory not empty');
+		expect(result.stdout).toContain('--no-dir-check');
+		expect(fs.existsSync(path.join(dir, 'package.json'))).toBe(false);
+	});
+});
