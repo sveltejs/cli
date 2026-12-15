@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { transforms } from '@sveltejs/sv-utils';
+import { js, svelteConfig, transforms } from '@sveltejs/sv-utils';
 import { defineMigrationTask } from '../../../index.ts';
 import { createMigrationTaskComment, MIGRATION_TASK_MARKER } from '../../../migration-task.ts';
 
@@ -56,6 +56,22 @@ export default defineMigrationTask({
 				return rewritten === content ? false : rewritten;
 			}
 		);
+
+		// The workspace captured files.lib before this task ran. Remove it only after moving
+		// the alias to package imports, whether the config lives in Svelte or Vite.
+		if (svelteConfig.find(cwd)) {
+			svelteConfig.edit({ sv, cwd }, ({ config, location }) => {
+				const kit =
+					location.kind === 'svelte'
+						? js.object.findProperty(config, { name: 'kit' })?.value
+						: config;
+				if (kit?.type !== 'ObjectExpression') return false;
+				const files = js.object.findProperty(kit, { name: 'files' })?.value;
+				if (files?.type !== 'ObjectExpression') return false;
+				if (!js.object.removeProperty(files, { name: 'lib' })) return false;
+				if (files.properties.length === 0) js.object.removeProperty(kit, { name: 'files' });
+			});
+		}
 
 		if (file.typeConfig) {
 			sv.file(path.relative(cwd, file.typeConfig), (content) => {
