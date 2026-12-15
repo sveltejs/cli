@@ -25,11 +25,11 @@ export function add(
 	const contentLines = content.split(/\r?\n/);
 
 	// key=value style: skip if KEY= already present (handles spaces around =)
-	if (value !== undefined) {
-		if (contentLines.some((line) => line.split('=')[0].trim() === key)) return content;
-	} else {
+	if (value === undefined) {
 		// key-only: skip if the line is already present
 		if (contentLines.includes(key)) return content;
+	} else {
+		if (contentLines.some((line) => line.split('=')[0].trim() === key)) return content;
 	}
 
 	// Normalize comment to CommentEntry[]
