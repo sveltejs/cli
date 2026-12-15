@@ -23,19 +23,20 @@ import type { Workspace } from '../core/workspace.ts';
 export const ESLINT_VERSION = /* update-deps: eslint */ '^10.15.0';
 
 /**
- * Returns `true` when `version` is `minimum` or newer. Unknown/unparseable versions
- * (`undefined`, `latest`, `workspace:*`) are treated as supported.
+ * Returns `true` when `version` is `minimum` or newer, `false` when it is older, and
+ * `undefined` when either version can't be parsed (`undefined`, `latest`, `workspace:*`).
+ * Callers treat `undefined` as unsupported — i.e. the conservative path.
  *
  * @example
  * isSupported('^9.0.0', '10.0.0'); // false — `^9` resolves below 10
  * isSupported('^10.0.0', '10.0.0'); // true
- * isSupported('latest', '10.0.0'); // true — unknown, assumed supported
+ * isSupported('latest', '10.0.0'); // undefined — unknown
  */
 export function isSupported(version: string | undefined, minimum: string): boolean | undefined {
 	const version_c = version ? coerce(version) : undefined;
 	const minimum_c = coerce(minimum);
 	if (!version_c || !minimum_c) return undefined;
-	return isLessThan(version_c, minimum_c);
+	return !isLessThan(version_c, minimum_c);
 }
 
 export const addEslintConfigPrettier = transforms.script(({ ast, js }) => {
