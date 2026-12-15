@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import * as p from '@clack/prompts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import { getAddonDetails } from '../../addons/index.ts';
 import { fetchCommunityAddons } from '../../core/community-addons.ts';
 import {
@@ -33,6 +33,20 @@ vi.mock('../../core/community-addons.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../core/community-addons.ts')>()),
 	fetchCommunityAddons: vi.fn(() => [{ name: 'x', description: 'X', downloads: 1 }])
 }));
+
+// prompts are mocked above, but the non-interactive stdin guard runs before
+// them: pretend the test process has an interactive terminal
+const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+beforeAll(() => {
+	Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+});
+afterAll(() => {
+	if (originalIsTTY) {
+		Object.defineProperty(process.stdin, 'isTTY', originalIsTTY);
+	} else {
+		Object.defineProperty(process.stdin, 'isTTY', { value: undefined, configurable: true });
+	}
+});
 
 const multiselect = vi.mocked(p.multiselect);
 const autocomplete = vi.mocked(p.autocompleteMultiselect);
@@ -85,7 +99,8 @@ async function prompt(addons: Array<Addon<any, any>>, cliOptions: Record<string,
 			addons: cliOptions
 		},
 		loadedAddons: addons.map((addon) => createLoadedAddon(addon)),
-		workspace
+		workspace,
+		command: 'add'
 	});
 }
 
