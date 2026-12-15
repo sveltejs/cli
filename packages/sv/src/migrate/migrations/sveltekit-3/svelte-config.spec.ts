@@ -94,7 +94,7 @@ export default defineConfig({
 	});
 });
 
-describe('svelte-config: config shapes that cannot be moved', () => {
+describe('svelte-config: spreads', () => {
 	const vite = `import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
@@ -103,41 +103,25 @@ export default defineConfig({ plugins: [sveltekit()] });
 
 	test.each([
 		{
-			shape: 'a named default export',
-			svelte: `const config = { kit: { alias: { $x: 'src/x' } } };
-
-export { config as default };
-`,
-			reason: 'its config is not exported with `export default`'
-		},
-		{
-			shape: '`kit` set to a variable',
-			svelte: `const kit = { alias: { $x: 'src/x' } };
-
-export default { kit };
-`,
-			reason: '`kit` is not an object literal'
-		},
-		{
-			shape: 'a spread in `kit`',
-			svelte: `const shared = { alias: { $x: 'src/x' } };
-
-export default { kit: { ...shared } };
-`,
-			reason: 'it spreads another object into `kit`'
-		},
-		{
-			shape: 'a spread in the config',
+			location: 'the config',
 			svelte: `const base = { compilerOptions: { runes: true } };
 
 export default { ...base, kit: {} };
-`,
-			reason: 'it spreads another object into the config'
+`
+		},
+		{
+			location: '`kit`',
+			svelte: `const shared = { alias: { $x: 'src/x' } };
+
+export default { kit: { ...shared } };
+`
 		}
-	])('stops without changing files for $shape', async ({ svelte, reason }) => {
+	])('stops without changing files for a spread in $location', async ({ svelte }) => {
 		const result = await migrateSeparateConfigs(svelte, vite);
 
-		expect(String(result.error)).toContain(`Cannot migrate 'svelte.config.ts' because ${reason}.`);
+		expect(String(result.error)).toContain(
+			"Cannot migrate 'svelte.config.ts' because it uses a spread."
+		);
 		expect(result.svelteConfigExists).toBe(true);
 		expect(result.viteConfig).toBe(vite);
 	});

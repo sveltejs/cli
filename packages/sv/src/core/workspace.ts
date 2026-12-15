@@ -176,8 +176,7 @@ export function findWorkspaceRoot(cwd: string): string {
  * Reads `kit.files.lib` / `kit.files.routes` from wherever the config lives - a
  * `svelte.config.{js,ts}` default export, or the object passed to `sveltekit()` in a
  * `vite.config.{js,ts}`. Falls back to the SvelteKit defaults when no config is found
- * (e.g. a freshly created project that keeps its config in `vite.config.js`), or when
- * `kit` or `files` is not an object literal (e.g. `export default { kit }`).
+ * (e.g. a freshly created project that keeps its config in `vite.config.js`).
  */
 function parseKitOptions(cwd: string): { lib: string; kitRoutes: string } {
 	const fallback = { lib: 'src/lib', kitRoutes: 'src/routes' };
@@ -192,9 +191,7 @@ function parseKitOptions(cwd: string): { lib: string; kitRoutes: string } {
 		return fallback;
 	}
 
-	if (!isObjectLiteral(kit)) return fallback;
 	const files = js.object.property(kit, { name: 'files', fallback: js.object.create({}) });
-	if (!isObjectLiteral(files)) return fallback;
 	const routes = js.object.property(files, {
 		name: 'routes',
 		fallback: js.common.createLiteral('')
@@ -205,8 +202,4 @@ function parseKitOptions(cwd: string): { lib: string; kitRoutes: string } {
 		lib: (lib.value as string) || fallback.lib,
 		kitRoutes: (routes.value as string) || fallback.kitRoutes
 	};
-}
-
-function isObjectLiteral(node: { type: string }): boolean {
-	return node.type === 'ObjectExpression';
 }
