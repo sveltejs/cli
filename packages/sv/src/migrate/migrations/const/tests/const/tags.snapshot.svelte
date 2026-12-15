@@ -35,11 +35,11 @@
 	])}
 	{const   spaced   =   $derived(area)   }
 	{const leading = /* why */ $derived(area)}
-	{const trailing = $derived(area /* why */)}
-	{const wrapped = ($derived(area) /* why */)}
-	{const link = $derived(area /* https://svelte.dev */)}
-	{const line = $derived(area // why
-	)}
+	{const trailing = $derived(area) /* why */}
+	{const wrapped = ($derived(area)) /* why */}
+	{const link = $derived(area) /* https://svelte.dev */}
+	{const line = $derived(area) // why
+	}
 
 	<p class={classes} title={format(perimeter)} style:width="{style.size}px">
 		{label} {rest.width} {tag} {lookup.size} {half} {last}

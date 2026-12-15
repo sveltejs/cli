@@ -229,7 +229,7 @@ declare const adapters: readonly [
 	{
 		readonly id: 'cloudflare';
 		readonly package: '@sveltejs/adapter-cloudflare';
-		readonly version: '^8.0.2';
+		readonly version: '^10.0.0';
 	},
 	{
 		readonly id: 'netlify';
@@ -240,7 +240,6 @@ declare const adapters: readonly [
 type AdapterId = (typeof adapters)[number]['id'];
 type SveltekitAdapterOptions = {
 	adapter: AdapterId;
-	cfTarget: 'workers' | 'pages';
 };
 type TailwindcssOptions = {
 	plugins: Array<'typography' | 'forms'>;
@@ -464,28 +463,17 @@ type AddonById<Addons extends AddonMap, Id extends string> = Extract<
 type OptionMap<Addons extends AddonMap> = {
 	[Id in Addons[keyof Addons]['id']]: Partial<OptionValues<AddonById<Addons, Id>['options']>>;
 };
+type AddResult = {
+	filesToFormat: string[];
+	status: Record<string, string[] | 'success'>;
+	installNeeded: boolean;
+};
 export declare function add<Addons extends AddonMap>({
 	addons,
 	cwd,
 	options,
 	packageManager
-}: InstallOptions<Addons>): Promise<ReturnType<typeof applyAddons>>;
-type ApplyAddonOptions = {
-	loadedAddons: LoadedAddon[];
-	options: OptionMap<AddonMap>;
-	workspace: Workspace;
-	setupResults: Record<string, SetupResult>;
-};
-declare function applyAddons({
-	loadedAddons,
-	workspace,
-	setupResults,
-	options
-}: ApplyAddonOptions): Promise<{
-	filesToFormat: string[];
-	status: Record<string, string[] | 'success'>;
-	installNeeded: boolean;
-}>;
+}: InstallOptions<Addons>): Promise<AddResult>;
 type FileEditor = Workspace & {
 	content: string;
 };
@@ -495,6 +483,7 @@ type FileType = {
 	content: (editor: FileEditor) => string;
 };
 export type {
+	AddResult,
 	Addon,
 	AddonDefinition,
 	AddonInput,

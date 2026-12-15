@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import process from 'node:process';
 import * as p from '@clack/prompts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import { getAddonDetails } from '../../addons/index.ts';
 import { fetchCommunityAddons } from '../../core/community-addons.ts';
 import {
@@ -11,8 +14,9 @@ import {
 	type AddonDefinition,
 	type SetupResult
 } from '../../core/config.ts';
+import { applyAddons, setupAddons } from '../../core/engine.ts';
 import { createWorkspace } from '../../core/workspace.ts';
-import { promptAddonQuestions, resolvePreferredOptions } from '../add.ts';
+import { getNextSteps, promptAddonQuestions, resolvePreferredOptions } from '../add.ts';
 
 // ESM namespace exports can't be spied on
 vi.mock('@clack/prompts', async (importOriginal) => ({
@@ -29,6 +33,20 @@ vi.mock('../../core/community-addons.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../core/community-addons.ts')>()),
 	fetchCommunityAddons: vi.fn(() => [{ name: 'x', description: 'X', downloads: 1 }])
 }));
+
+// prompts are mocked above, but the non-interactive stdin guard runs before
+// them: pretend the test process has an interactive terminal
+const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+beforeAll(() => {
+	Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+});
+afterAll(() => {
+	if (originalIsTTY) {
+		Object.defineProperty(process.stdin, 'isTTY', originalIsTTY);
+	} else {
+		Object.defineProperty(process.stdin, 'isTTY', { value: undefined, configurable: true });
+	}
+});
 
 const multiselect = vi.mocked(p.multiselect);
 const autocomplete = vi.mocked(p.autocompleteMultiselect);
@@ -81,7 +99,8 @@ async function prompt(addons: Array<Addon<any, any>>, cliOptions: Record<string,
 			addons: cliOptions
 		},
 		loadedAddons: addons.map((addon) => createLoadedAddon(addon)),
-		workspace
+		workspace,
+		command: 'add'
 	});
 }
 
@@ -190,6 +209,60 @@ describe('resolvePreferredOptions', () => {
 				parent('c', { database: 'postgresql' })
 			])
 		).toEqual({});
+	});
+});
+
+describe('CLI options', () => {
+	it('keeps colons in string values', async () => {
+		const addon = defineAddon({
+			id: 'test-url',
+			options: defineAddonOptions()
+				.add('url', { question: 'URL', type: 'string', default: '' })
+				.build(),
+			run: () => {}
+		});
+
+		const { answers } = await prompt([addon], { 'test-url': ['url:https://example.com:8080'] });
+
+		expect(answers['test-url'].url).toBe('https://example.com:8080');
+	});
+});
+
+describe('next steps', () => {
+	it('sees dependencies added by other add-ons in the same run', async () => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-next-steps-'));
+		fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ devDependencies: {} }));
+		const workspace = await createWorkspace({ cwd, packageManager: 'npm' });
+
+		const depAdder = defineAddon({
+			id: 'test-dep-adder',
+			options: defineAddonOptions().build(),
+			run: ({ sv }) => sv.devDependency('@sveltejs/adapter-cloudflare', '^8.0.2')
+		});
+		const consumer = defineAddon({
+			id: 'test-consumer',
+			options: defineAddonOptions().build(),
+			run: () => {},
+			nextSteps: ({ dependencyVersion }) => [
+				dependencyVersion('@sveltejs/adapter-cloudflare') ? 'dep is visible' : 'dep is missing'
+			]
+		});
+
+		const loadedAddons = [createLoadedAddon(depAdder), createLoadedAddon(consumer)];
+		const setupResults = await setupAddons(loadedAddons, workspace, {});
+		const { finalWorkspace } = await applyAddons({
+			loadedAddons,
+			workspace,
+			options: {},
+			setupResults
+		});
+
+		const steps = getNextSteps(loadedAddons, finalWorkspace, {}, setupResults);
+		try {
+			expect(steps.join('\n')).toContain('test-consumer:\n  - dep is visible');
+		} finally {
+			fs.rmSync(cwd, { recursive: true, force: true });
+		}
 	});
 });
 

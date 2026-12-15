@@ -147,7 +147,8 @@ export const add = new Command('add')
 			} = await promptAddonQuestions({
 				options,
 				loadedAddons,
-				workspace
+				workspace,
+				command: 'add'
 			});
 
 			const { nextSteps } = await runAddonsApply({
@@ -156,7 +157,7 @@ export const add = new Command('add')
 				loadedAddons: finalAddons,
 				setupResults,
 				workspace,
-				fromCommand: 'add'
+				command: 'add'
 			});
 
 			if (nextSteps.length > 0) {
@@ -311,7 +312,12 @@ export async function resolveNonOfficialAddons(
 		p.log.message(packageInfos.join('\n'));
 
 		if (downloadCheck) {
-			const confirm = await p.confirm({ message: 'Would you like to continue?' });
+			const message = 'Would you like to continue?';
+			common.assertPrompt(
+				message,
+				'Rerun with --no-download-check to skip the community add-on check.'
+			);
+			const confirm = await p.confirm({ message });
 			if (confirm !== true) {
 				p.cancel('Operation cancelled.');
 				process.exit(1);
@@ -477,6 +483,12 @@ export function findDependencyCycle(
 	}
 }
 
+/** Splits `name:value` on the first `:`, so values like `https://...` keep their own. */
+function splitOption(option: string): [string, string] {
+	const index = option.indexOf(':');
+	return [option.slice(0, index), option.slice(index + 1)];
+}
+
 async function promptQuestionsForAddons(
 	addons: LoadedAddon[],
 	answers: AddonAnswers,
@@ -500,6 +512,10 @@ async function promptQuestionsForAddons(
 
 			let answer;
 			const message = questionPrefix + question.question;
+			common.assertPrompt(
+				message,
+				`Pass the option in --add, e.g. --add ${loaded.reference.specifier}="${questionId}:<value>".`
+			);
 			if (question.type === 'boolean') {
 				answer = await p.confirm({ message, initialValue: question.default });
 			}
@@ -543,11 +559,13 @@ async function promptQuestionsForAddons(
 export async function promptAddonQuestions({
 	options,
 	loadedAddons,
-	workspace
+	workspace,
+	command
 }: {
 	options: Options;
 	loadedAddons: LoadedAddon[];
 	workspace: Workspace;
+	command: 'create' | 'add';
 }) {
 	// Work with a mutable copy of loaded addons
 	const addons = [...loadedAddons];
@@ -575,13 +593,11 @@ export async function promptAddonQuestions({
 		answers[addonId] ??= {};
 
 		const optionEntries = Object.entries(details.options);
-		const specifiedOptionsObject = Object.fromEntries(
-			specifiedOptions.map((option) => option.split(':', 2))
-		);
+		const specifiedOptionsObject = Object.fromEntries(specifiedOptions.map(splitOption));
 		// Only process CLI options if any were actually specified
 		if (specifiedOptions.length > 0) {
 			for (const option of specifiedOptions) {
-				const [optionId, optionValue] = option.split(':', 2);
+				const [optionId, optionValue] = splitOption(option);
 
 				// validates that the option exists
 				const optionEntry = optionEntries.find(([id, question]) => {
@@ -707,8 +723,14 @@ export async function promptAddonQuestions({
 			hint: 'not reviewed by Svelte maintainers'
 		});
 
+		const addonHint =
+			command === 'create'
+				? 'Pass --add <addon...>, or --no-add-ons to skip add-ons.'
+				: 'Pass add-ons as arguments, e.g. "sv add prettier eslint".';
+		const message = `What would you like to add to your project? ${color.dim('(use arrow keys / space bar)')}`;
+		common.assertPrompt(message, addonHint);
 		const selected = await p.multiselect({
-			message: `What would you like to add to your project? ${color.dim('(use arrow keys / space bar)')}`,
+			message,
 			options: addonOptions,
 			required: false
 		});
@@ -814,19 +836,20 @@ export async function runAddonsApply({
 	loadedAddons,
 	setupResults,
 	workspace,
-	fromCommand
+	command
 }: {
 	answers: Record<string, OptionValues<any>>;
 	options: Options;
 	loadedAddons: LoadedAddon[];
 	setupResults?: Record<string, SetupResult>;
 	workspace: Workspace;
-	fromCommand: 'create' | 'add';
+	command: 'create' | 'add';
 }): Promise<{
 	nextSteps: string[];
 	argsFormattedAddons: string[];
 	successfulAddons: LoadedAddon[];
 	setupResults: Record<string, SetupResult>;
+	finalWorkspace: Workspace;
 }> {
 	// re-running setup could change the dependency graph resolved while prompting
 	const missingSetups = loadedAddons.filter((a) => !setupResults?.[a.addon.id]);
@@ -841,10 +864,11 @@ export async function runAddonsApply({
 			nextSteps: [],
 			argsFormattedAddons: [],
 			successfulAddons: [],
-			setupResults: {}
+			setupResults: {},
+			finalWorkspace: workspace
 		};
 
-	const { status, installNeeded } = await applyAddons({
+	const { status, installNeeded, finalWorkspace } = await applyAddons({
 		loadedAddons,
 		workspace,
 		setupResults,
@@ -866,7 +890,7 @@ export async function runAddonsApply({
 	if (addonSuccess.length === 0) {
 		// `create` already scaffolded the project on disk - exiting here would hide
 		// the "Project created" success and the next-steps. Just warn instead.
-		if (fromCommand === 'create') {
+		if (command === 'create') {
 			p.log.warn('All selected add-ons were canceled.');
 		} else {
 			p.cancel('All selected add-ons were canceled.');
@@ -938,7 +962,7 @@ export async function runAddonsApply({
 
 	if (!options.downloadCheck) argsFormattedAddons.push('--no-download-check');
 
-	if (fromCommand === 'add') {
+	if (command === 'add') {
 		if (!options.gitCheck) argsFormattedAddons.push('--no-git-check');
 
 		common.buildAndLogArgs(packageManager, options.install, 'add', argsFormattedAddons);
@@ -947,19 +971,20 @@ export async function runAddonsApply({
 	let depsInstalled = false;
 	if (packageManager) {
 		workspace.packageManager = packageManager;
+		finalWorkspace.packageManager = packageManager;
 		if (options.install) depsInstalled = await installDependencies(packageManager, options.cwd);
 	}
 
 	await formatFiles({ cwd: options.cwd });
 
-	const nextSteps = getNextSteps(successfulAddons, workspace, answers, setupResults);
+	const nextSteps = getNextSteps(successfulAddons, finalWorkspace, answers, setupResults);
 	if (packageManager && !depsInstalled && installNeeded) {
 		nextSteps.unshift(
 			`Install ${color.command(packageManager)}, then run ${color.command(resolveCommandArray(packageManager, 'install', []))}`
 		);
 	}
 
-	return { nextSteps, argsFormattedAddons, successfulAddons, setupResults };
+	return { nextSteps, argsFormattedAddons, successfulAddons, setupResults, finalWorkspace };
 }
 
 export function getNextSteps(

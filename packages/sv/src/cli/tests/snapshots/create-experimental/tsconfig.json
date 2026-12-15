@@ -4,13 +4,13 @@
 		"strict": true,
 		"types": [
 			"$app/types",
-			"./worker-configuration.d.ts",
 			"node"
 		]
 	},
 	"include": [
 		"src",
 		"vite.config.ts",
+		".cloudflare/types",
 		"drizzle.config.ts"
 	]
 }

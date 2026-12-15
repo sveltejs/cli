@@ -42,6 +42,17 @@ export function parseNpmSpecifier(specifier: string): NpmSpecifier {
 	return { packageName: name, tag };
 }
 
+/**
+ * Parses an import path into a package name and version, discarding the subpath.
+ * Handles `name`, `name/subpath`, `name@1.2.3/subpath`, `@scope/name`, `@scope/name/subpath`
+ * and `@scope/name@1.2.3/subpath`. Missing versions default to `latest`.
+ */
+export function parseImportPath(importPath: string): NpmSpecifier {
+	// the name portion is the first two segments for scoped packages, otherwise the first one
+	const nameEnd = importPath.startsWith('@') ? 2 : 1;
+	return parseNpmSpecifier(importPath.split('/').slice(0, nameEnd).join('/'));
+}
+
 export function npmPackageUrl(packageName: string): string {
 	return `https://www.npmjs.com/package/${packageName}`;
 }
