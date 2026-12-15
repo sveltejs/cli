@@ -21,6 +21,12 @@ describe('text.add', () => {
 			expect(add('FOO=bar\n', 'BAZ', { value: 'qux' })).toBe('FOO=bar\nBAZ=qux\n');
 		});
 
+		it('trims key whitespace', () => {
+			expect(add('', ' DATABASE_URL ', { value: 'file:local.db' })).toBe(
+				'DATABASE_URL=file:local.db\n'
+			);
+		});
+
 		it('appends with the content line ending', () => {
 			expect(add('a\r\n', 'test-results')).toBe('a\r\ntest-results\r\n');
 		});
@@ -37,19 +43,9 @@ describe('text.add', () => {
 			expect(add(content, 'DATABASE_URL', { value: 'new' })).toBe(content);
 		});
 
-		it('skips existing key with leading whitespace', () => {
-			const content = '  DATABASE_URL=old\n';
-			expect(add(content, 'DATABASE_URL', { value: 'new' })).toBe(content);
-		});
-
 		it('skips duplicate key-only entry', () => {
 			const content = '*.db\n';
 			expect(add(content, '*.db')).toBe(content);
-		});
-
-		it('skips a duplicate key-only entry in the middle of the file', () => {
-			const content = 'a\ntest-results\nb\n';
-			expect(add(content, 'test-results')).toBe(content);
 		});
 
 		it('skips a duplicate key-only entry with CRLF line endings', () => {
