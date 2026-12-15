@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { isVersionUnsupportedBelow, loadPackageJson } from '@sveltejs/sv-utils';
 import { defineMigrationTask } from '../../../index.ts';
+import { ensureSvelteVersion } from '../../svelte.ts';
 import { migrateConstTags } from './const/migrate.ts';
 import { loadRunesOption } from './const/runes-option.ts';
 
@@ -10,7 +10,8 @@ const SVELTE_MIN_VERSION = '^5.56.0';
 export default defineMigrationTask({
 	id: 'const',
 	description: 'Migrate from "{@const x = y}" to "{const x = $derived(y)}"',
-	run: async ({ sv, cwd, dependencyVersion }) => {
+	run: async (options) => {
+		const { sv, cwd } = options;
 		const runes = await loadRunesOption(cwd);
 		let migrated = false;
 
@@ -29,11 +30,6 @@ export default defineMigrationTask({
 			}
 		);
 
-		const svelteVersion = dependencyVersion('svelte');
-		if (migrated && svelteVersion && isVersionUnsupportedBelow(svelteVersion, SVELTE_MIN_VERSION)) {
-			const { data: pkg } = loadPackageJson(cwd);
-			if (pkg.dependencies?.svelte) sv.dependency('svelte', SVELTE_MIN_VERSION);
-			else sv.devDependency('svelte', SVELTE_MIN_VERSION);
-		}
+		if (migrated) ensureSvelteVersion(options, SVELTE_MIN_VERSION);
 	}
 });

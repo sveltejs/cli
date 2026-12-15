@@ -1,0 +1,7 @@
+{
+	"name": "class-test",
+	"private": true,
+	"dependencies": {
+		"svelte": "^5.16.0"
+	}
+}

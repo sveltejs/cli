@@ -50,6 +50,14 @@ The migration only changes patterns it can identify safely. Review `@migration-t
 
 Migrates `$app/stores` usage to `$app/state` in `.svelte` files. See the [migration guide](/docs/kit/migrating-to-sveltekit-2#SvelteKit-2.12:-$app-stores-deprecated) for more details.
 
+### `class`
+
+Replaces [`class:` directives](../svelte/class) with a single `class` attribute in `.svelte` files, in both legacy and runes mode. For example, `<div class="card" class:active class:disabled={!enabled}>` becomes `<div class={['card', { active, disabled: !enabled }]}>`.
+
+The migration leaves an `@migration-task` comment when a spread could supply the `class` attribute or a directive could remove a class that's already present. Check dynamic class values for this overlap too: unlike `class:active`, `{ active: false }` in a class array won't remove `active` from another entry.
+
+Class objects and arrays require Svelte 5.16, so the migration updates `svelte` in your `package.json` if it allows an older version.
+
 ### `const`
 
 Migrates legacy [`{@const ...}`](../svelte/@const) tags to [declaration tags](../svelte/declaration-tags) in `.svelte` files, turning `{@const x = y}` into `{const x = $derived(y)}`.
