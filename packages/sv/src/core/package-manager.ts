@@ -153,9 +153,7 @@ export async function installDependencies(
 /** `package-manager-detector` has no audit command, so agents with a supported equivalent are mapped here. */
 const AUDIT_COMMANDS: Partial<Record<AgentName, { command: string; args: string[] }>> = {
 	npm: { command: 'npm', args: ['audit'] },
-	yarn: { command: 'yarn', args: ['audit'] },
 	pnpm: { command: 'pnpm', args: ['audit'] },
-	bun: { command: 'bun', args: ['audit'] },
 	deno: { command: 'deno', args: ['audit'] }
 };
 
@@ -169,7 +167,28 @@ export const auditDependencies = async (
 	agent: AgentName,
 	cwd: string
 ): Promise<string | undefined> => {
-	const audit = AUDIT_COMMANDS[agent];
+	let audit = AUDIT_COMMANDS[agent];
+	if (agent === 'yarn') {
+		const version = pm.version({ cwd, packageManager: agent });
+		// Unknown commands can run project scripts or dependency binaries instead. Only
+		// invoke audit builtins from known Yarn releases (Classic >= 1.12, Berry >= 2.4).
+		if (!version) return;
+		if (version.major === 1 && version.minor >= 12) {
+			audit = { command: 'yarn', args: ['audit'] };
+		} else if (
+			(version.major === 2 && version.minor >= 4) ||
+			version.major === 3 ||
+			version.major === 4
+		) {
+			audit = { command: 'yarn', args: ['npm', 'audit'] };
+		}
+	} else if (agent === 'bun') {
+		const version = pm.version({ cwd, packageManager: agent });
+		// Before 1.2.15, `bun audit` can run a script, local file, or dependency binary.
+		if (version?.major === 1 && isVersionUnsupportedBelow(version.version, '1.2.15') === false) {
+			audit = { command: 'bun', args: ['audit'] };
+		}
+	}
 	if (!audit) return;
 
 	const proc = exec(audit.command, audit.args, { nodeOptions: { cwd }, throwOnError: false });
