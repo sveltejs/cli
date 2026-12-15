@@ -18,6 +18,7 @@ import {
 import { Option } from 'commander';
 import * as find from 'empathic/find';
 import { exec } from 'tinyexec';
+import { satisfies } from 'verkit';
 import { errorAndExit } from './common.ts';
 
 export const AGENT_NAMES: AgentName[] = AGENTS.filter(
@@ -151,12 +152,35 @@ export async function installDependencies(
 	process.exit(2);
 }
 
-/** `package-manager-detector` has no audit command, so agents with a supported equivalent are mapped here. */
-const AUDIT_COMMANDS: Partial<Record<AgentName, { command: string; args: string[] }>> = {
-	npm: { command: 'npm', args: ['audit'] },
-	pnpm: { command: 'pnpm', args: ['audit'] },
-	deno: { command: 'deno', args: ['audit'] }
+/**
+ * `package-manager-detector` has no audit command, so agents with a supported equivalent are resolved here.
+ */
+type AuditRule = { args: string[]; range?: string };
+
+const AUDIT_RULES: Partial<Record<AgentName, AuditRule[]>> = {
+	npm: [{ args: ['audit'] }],
+	pnpm: [{ args: ['audit'] }],
+	deno: [{ args: ['audit'] }],
+	yarn: [
+		{ args: ['audit'], range: '>=1.12.0 <2.0.0' },
+		{ args: ['npm', 'audit'], range: '>=2.4.0 <5.0.0' }
+	],
+	bun: [{ args: ['audit'], range: '>=1.2.15 <2.0.0' }]
 };
+
+function resolveAudit(agent: AgentName, cwd: string): { args: string[] } | undefined {
+	const rules = AUDIT_RULES[agent];
+	if (!rules) return;
+
+	const needsVersion = rules.some((rule) => rule.range);
+	const version = needsVersion ? pm.version({ cwd, packageManager: agent }) : undefined;
+	if (needsVersion && !version) return;
+
+	for (const rule of rules) {
+		if (!rule.range) return { args: rule.args };
+		if (version && satisfies(version.version, rule.range)) return { args: rule.args };
+	}
+}
 
 /**
  * Runs the package manager's audit command and returns its report. Install logs are hidden
@@ -168,31 +192,10 @@ export const auditDependencies = async (
 	agent: AgentName,
 	cwd: string
 ): Promise<string | undefined> => {
-	let audit = AUDIT_COMMANDS[agent];
-	if (agent === 'yarn') {
-		const version = pm.version({ cwd, packageManager: agent });
-		// Unknown commands can run project scripts or dependency binaries instead. Only
-		// invoke audit builtins from known Yarn releases (Classic >= 1.12, Berry >= 2.4).
-		if (!version) return;
-		if (version.major === 1 && version.minor >= 12) {
-			audit = { command: 'yarn', args: ['audit'] };
-		} else if (
-			(version.major === 2 && version.minor >= 4) ||
-			version.major === 3 ||
-			version.major === 4
-		) {
-			audit = { command: 'yarn', args: ['npm', 'audit'] };
-		}
-	} else if (agent === 'bun') {
-		const version = pm.version({ cwd, packageManager: agent });
-		// Before 1.2.15, `bun audit` can run a script, local file, or dependency binary.
-		if (version?.major === 1 && isVersionUnsupportedBelow(version.version, '1.2.15') === false) {
-			audit = { command: 'bun', args: ['audit'] };
-		}
-	}
-	if (!audit) return;
+	const command = resolveAudit(agent, cwd);
+	if (!command) return;
 
-	const proc = exec(audit.command, audit.args, { nodeOptions: { cwd }, throwOnError: false });
+	const proc = exec(agent, command.args, { nodeOptions: { cwd }, throwOnError: false });
 
 	const output: string[] = [];
 	try {
