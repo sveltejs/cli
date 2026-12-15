@@ -1,5 +1,5 @@
-import { defineTemplate, type LanguageType, type Template } from '../core/templates.ts';
 import { create as scaffold } from '../core/scaffold.ts';
+import { defineTemplate, type LanguageType, type Template } from '../core/templates.ts';
 import addon from './addon.ts';
 import demo from './demo.ts';
 import library from './library.ts';

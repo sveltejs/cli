@@ -134,6 +134,26 @@ test.for([
 	expect(component.contents).toContain('<button onclick={() => count++}>');
 });
 
+test('strips erased statements but keeps bare control statements', () => {
+	const source = `export function f(items: string[]): void {
+	for (const item of items) {
+		if (item === '') continue;
+		if (item === 'x') break;
+	}
+	foo as Bar;
+	return;
+}
+`;
+	const [js] = processTemplateFiles([file('f.ts', source)], 'none');
+	expect(js.name).toBe('f.js');
+	// erased type-assertion statement is removed...
+	expect(js.contents).not.toContain('as Bar');
+	// ...but real bare control statements survive
+	expect(js.contents).toContain('continue;');
+	expect(js.contents).toContain('break;');
+	expect(js.contents).toContain('return;');
+});
+
 test('passes language-independent files through', () => {
 	const files = [
 		file('src/routes/layout.css', 'body { color: red; }'),

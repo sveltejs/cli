@@ -1,7 +1,8 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
-import { parse, sanitizeName, type AgentName } from '@sveltejs/sv-utils';
+import path from 'node:path';
+import process from 'node:process';
+import { parse, sanitizeName } from '@sveltejs/sv-utils';
 import { sort_record, filePaths, type PackageJSON } from './common.ts';
 import { mkdirp, copy, dist_dir, replace, kv } from './dist.ts';
 import { prepareSvApi, updatePackages } from './engine.ts';
@@ -119,15 +120,18 @@ function to_javascript(contents: string): string {
 }
 
 function strip_typescript(content: string): string {
-	// `stripTypeScriptTypes` replaces types with whitespace which we clean up
-	// here; the reprint in `to_javascript` normalizes whatever remains
+	// `stripTypeScriptTypes` replaces types with same-width whitespace, so an
+	// erased statement line looks like `foo<spaces>;` — matched below and
+	// removed. The whitespace before `;` is required: without it, bare
+	// `return;` / `break;` / `continue;` / `debugger;` statements would be
+	// deleted too. The reprint in `to_javascript` normalizes whatever remains.
 	// (the API emits an `ExperimentalWarning` on every call — suppressed so it
 	// doesn't leak into the user's terminal during `sv create`)
 	const emitWarning = process.emitWarning;
 	process.emitWarning = () => {};
 	try {
 		let code = stripTypeScriptTypes(content, { mode: 'strip' });
-		code = code.replace(/^[ \t]*[a-z]+[ \t]*;[ \t]*$/gm, '');
+		code = code.replace(/^[ \t]*[a-z]+[ \t]+;[ \t]*$/gm, '');
 
 		// local imports keep their `.ts` extension, preserving the quote character
 		code = code.replace(/import (.+?) from (['"])(.+?)\.ts\2/g, 'import $1 from $2$3.js$2');
