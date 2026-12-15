@@ -70,14 +70,14 @@ export function serializeScript(
 }
 
 /**
- * esrap only emits the text of printed nodes, so a round-trip through
- * `parse(...).generateCode()` would drop the source's final newline. Preserve
- * it when the caller passed the original content.
- * @param {string} code
- * @param {string} [previousContent]
+ * Preserve ending newline when the caller passed the original content.
+ *
+ * esrap only emits the text of printed nodes, so a round-trip through `parse(...).generateCode()` would drop the source's final newline.
  */
-function preserve_eof_newline(code: string, previousContent?: string): string {
-	return previousContent?.endsWith('\n') && !code.endsWith('\n') ? code + '\n' : code;
+function preserve_eof_newline(code: string, source?: string): string {
+	if (!source?.endsWith('\n')) return code;
+	if (code.endsWith('\n')) return code;
+	return code + '\n';
 }
 
 export function parseCss(content: string): SvelteAst.CSS.StyleSheetBase {
