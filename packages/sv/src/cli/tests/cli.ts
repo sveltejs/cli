@@ -179,11 +179,10 @@ describe('cli', () => {
 							generatedPackageJson.devDependencies[pkg] = '^0.0.0';
 						}
 					}
-					generated = JSON.stringify(generatedPackageJson, null, 3).replaceAll('   ', '\t');
+					generated = JSON.stringify(generatedPackageJson, null, 3).replaceAll('   ', '\t') + '\n';
 				}
 
 				generated = generated.replaceAll('\r\n', '\n'); // make it work on Windows too
-				if (!generated.endsWith('\n')) generated += '\n'; // ensure trailing newline
 
 				// Normalize sv version in README.md to avoid snapshot drift
 				if (relativeFile === 'README.md') {
