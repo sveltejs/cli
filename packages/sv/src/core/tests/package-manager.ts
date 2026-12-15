@@ -1,5 +1,5 @@
 import { pm, type AgentName } from '@sveltejs/sv-utils';
-import { exec, execSync } from 'tinyexec';
+import { execSync } from 'tinyexec';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditDependencies } from '../package-manager.ts';
 
@@ -9,27 +9,18 @@ vi.mock('@sveltejs/sv-utils', async (importOriginal) => {
 	return { ...actual, pm: { ...actual.pm, version: vi.fn() } };
 });
 
-function execResult(exitCode: number, lines: string[] = []) {
-	return {
-		exitCode,
-		async *[Symbol.asyncIterator]() {
-			yield* await Promise.resolve(lines);
-		}
-	} as unknown as ReturnType<typeof exec>;
+function syncResult(exitCode: number, stdout = '', stderr = '') {
+	return { exitCode, stdout, stderr } as unknown as ReturnType<typeof execSync>;
 }
 
-function configResult(exitCode: number, stdout: string) {
-	return { exitCode, stdout } as unknown as ReturnType<typeof execSync>;
+function auditResult(exitCode: number, stdout = '', stderr = '') {
+	vi.mocked(execSync).mockReturnValue(syncResult(exitCode, stdout, stderr));
 }
 
-function auditResult(exitCode: number, lines: string[] = []) {
-	vi.mocked(exec).mockReturnValue(execResult(exitCode, lines));
-}
-
-/** The audit-opt-out query goes through `execSync`, the audit itself through `exec`. */
-function routeExec(config: ReturnType<typeof configResult>, audit: ReturnType<typeof execResult>) {
-	vi.mocked(execSync).mockReturnValue(config);
-	vi.mocked(exec).mockReturnValue(audit);
+/** The audit-opt-out query and the audit run both go through `execSync`; route by args. */
+function routeExec(config: ReturnType<typeof syncResult>, audit: ReturnType<typeof syncResult>) {
+	vi.mocked(execSync).mockImplementation(((command: string, args: string[]) =>
+		args.includes('config') ? config : audit) as unknown as typeof execSync);
 }
 
 function packageManagerVersion(major: number, minor = 0, patch = 0) {
@@ -51,14 +42,14 @@ describe('auditDependencies', () => {
 		[2, 4, ['npm', 'audit']],
 		[3, 0, ['npm', 'audit']],
 		[4, 0, ['npm', 'audit']]
-	])('uses the builtin for Yarn %s.%s', async (major, minor, args) => {
+	])('uses the builtin for Yarn %s.%s', (major, minor, args) => {
 		packageManagerVersion(major, minor);
 		auditResult(0);
 
-		await expect(auditDependencies('yarn', '/project')).resolves.toBeUndefined();
+		expect(auditDependencies('yarn', '/project')).toBeUndefined();
 
 		expect(pm.version).toHaveBeenCalledWith({ cwd: '/project', packageManager: 'yarn' });
-		expect(exec).toHaveBeenCalledExactlyOnceWith('yarn', args, {
+		expect(execSync).toHaveBeenCalledExactlyOnceWith('yarn', args, {
 			nodeOptions: { cwd: '/project' },
 			throwOnError: false
 		});
@@ -70,34 +61,34 @@ describe('auditDependencies', () => {
 		[2, 0],
 		[2, 3],
 		[5, 0]
-	])('skips Yarn %s.%s without a known audit builtin', async (major, minor) => {
+	])('skips Yarn %s.%s without a known audit builtin', (major, minor) => {
 		packageManagerVersion(major, minor);
 
-		await expect(auditDependencies('yarn', '/project')).resolves.toBeUndefined();
+		expect(auditDependencies('yarn', '/project')).toBeUndefined();
 
-		expect(exec).not.toHaveBeenCalled();
+		expect(execSync).not.toHaveBeenCalled();
 	});
 
-	it('skips Yarn when version detection fails', async () => {
+	it('skips Yarn when version detection fails', () => {
 		vi.mocked(pm.version).mockReturnValue(undefined);
 
-		await expect(auditDependencies('yarn', '/project')).resolves.toBeUndefined();
+		expect(auditDependencies('yarn', '/project')).toBeUndefined();
 
-		expect(exec).not.toHaveBeenCalled();
+		expect(execSync).not.toHaveBeenCalled();
 	});
 
 	it.each([
 		[1, 2, 15],
 		[1, 2, 16],
 		[1, 3, 0]
-	])('uses the builtin for Bun %s.%s.%s', async (major, minor, patch) => {
+	])('uses the builtin for Bun %s.%s.%s', (major, minor, patch) => {
 		packageManagerVersion(major, minor, patch);
-		auditResult(1, ['vulnerability report']);
+		auditResult(1, 'vulnerability report');
 
-		await expect(auditDependencies('bun', '/project')).resolves.toBe('vulnerability report');
+		expect(auditDependencies('bun', '/project')).toBe('vulnerability report');
 
 		expect(pm.version).toHaveBeenCalledWith({ cwd: '/project', packageManager: 'bun' });
-		expect(exec).toHaveBeenCalledExactlyOnceWith('bun', ['audit'], {
+		expect(execSync).toHaveBeenCalledExactlyOnceWith('bun', ['audit'], {
 			nodeOptions: { cwd: '/project' },
 			throwOnError: false
 		});
@@ -109,29 +100,29 @@ describe('auditDependencies', () => {
 		[1, 1, 99],
 		[1, 2, 14],
 		[2, 0, 0]
-	])('skips Bun %s.%s.%s without a known audit builtin', async (major, minor, patch) => {
+	])('skips Bun %s.%s.%s without a known audit builtin', (major, minor, patch) => {
 		packageManagerVersion(major, minor, patch);
 
-		await expect(auditDependencies('bun', '/project')).resolves.toBeUndefined();
+		expect(auditDependencies('bun', '/project')).toBeUndefined();
 
-		expect(exec).not.toHaveBeenCalled();
+		expect(execSync).not.toHaveBeenCalled();
 	});
 
-	it('skips Bun when version detection fails', async () => {
+	it('skips Bun when version detection fails', () => {
 		vi.mocked(pm.version).mockReturnValue(undefined);
 
-		await expect(auditDependencies('bun', '/project')).resolves.toBeUndefined();
+		expect(auditDependencies('bun', '/project')).toBeUndefined();
 
-		expect(exec).not.toHaveBeenCalled();
+		expect(execSync).not.toHaveBeenCalled();
 	});
 
-	it('preserves deno audits and their reports', async () => {
-		auditResult(1, ['vulnerability report']);
+	it('preserves deno audits and their reports', () => {
+		auditResult(1, 'vulnerability report');
 
-		await expect(auditDependencies('deno', '/project')).resolves.toBe('vulnerability report');
+		expect(auditDependencies('deno', '/project')).toBe('vulnerability report');
 
 		expect(pm.version).not.toHaveBeenCalled();
-		expect(exec).toHaveBeenCalledExactlyOnceWith('deno', ['audit'], {
+		expect(execSync).toHaveBeenCalledExactlyOnceWith('deno', ['audit'], {
 			nodeOptions: { cwd: '/project' },
 			throwOnError: false
 		});
@@ -139,69 +130,70 @@ describe('auditDependencies', () => {
 
 	it.each<AgentName>(['npm', 'pnpm'])(
 		'skips the %s audit when auditing is disabled in its config',
-		async (agent) => {
-			routeExec(configResult(0, 'false\n'), execResult(1, ['vulnerability report']));
+		(agent) => {
+			routeExec(syncResult(0, 'false\n'), syncResult(1, 'vulnerability report'));
 
-			await expect(auditDependencies(agent, '/project')).resolves.toBeUndefined();
+			expect(auditDependencies(agent, '/project')).toBeUndefined();
 
+			// exactly once: a second call would mean the audit ran despite the opt-out
 			expect(execSync).toHaveBeenCalledExactlyOnceWith(agent, ['config', 'get', 'audit'], {
 				nodeOptions: { cwd: '/project' },
 				throwOnError: false
 			});
-			expect(exec).not.toHaveBeenCalled();
 		}
 	);
 
 	it.each<AgentName>(['npm', 'pnpm'])(
 		'audits %s when its config setting is not an explicit false',
-		async (agent) => {
-			routeExec(configResult(0, 'true\n'), execResult(1, ['vulnerability report']));
+		(agent) => {
+			routeExec(syncResult(0, 'true\n'), syncResult(1, 'vulnerability report'));
 
-			await expect(auditDependencies(agent, '/project')).resolves.toBe('vulnerability report');
+			expect(auditDependencies(agent, '/project')).toBe('vulnerability report');
 
-			expect(execSync).toHaveBeenCalledExactlyOnceWith(agent, ['config', 'get', 'audit'], {
+			expect(execSync).toHaveBeenNthCalledWith(1, agent, ['config', 'get', 'audit'], {
 				nodeOptions: { cwd: '/project' },
 				throwOnError: false
 			});
-			expect(exec).toHaveBeenCalledExactlyOnceWith(agent, ['audit'], {
+			expect(execSync).toHaveBeenNthCalledWith(2, agent, ['audit'], {
 				nodeOptions: { cwd: '/project' },
 				throwOnError: false
 			});
 		}
 	);
 
-	it.each<AgentName>(['npm', 'pnpm'])(
-		'audits %s when its config setting is unset',
-		async (agent) => {
-			routeExec(configResult(0, ''), execResult(1, ['vulnerability report']));
+	it.each<AgentName>(['npm', 'pnpm'])('audits %s when its config setting is unset', (agent) => {
+		routeExec(syncResult(0, ''), syncResult(1, 'vulnerability report'));
 
-			await expect(auditDependencies(agent, '/project')).resolves.toBe('vulnerability report');
+		expect(auditDependencies(agent, '/project')).toBe('vulnerability report');
 
-			expect(exec).toHaveBeenCalledTimes(1);
-		}
-	);
+		expect(execSync).toHaveBeenCalledTimes(2);
+	});
 
 	it.each<AgentName>(['npm', 'pnpm'])(
 		'audits %s when the config query fails or prints garbage (fail open)',
-		async (agent) => {
-			for (const config of [configResult(1, 'npm error'), configResult(0, 'not-a-bool')]) {
-				routeExec(config, execResult(1, ['vulnerability report']));
-				vi.mocked(exec).mockClear();
+		(agent) => {
+			for (const config of [syncResult(1, 'npm error'), syncResult(0, 'not-a-bool')]) {
+				routeExec(config, syncResult(1, 'vulnerability report'));
+				vi.mocked(execSync).mockClear();
 
-				await expect(auditDependencies(agent, '/project')).resolves.toBe('vulnerability report');
+				expect(auditDependencies(agent, '/project')).toBe('vulnerability report');
 
-				expect(exec).toHaveBeenCalledTimes(1);
+				expect(execSync).toHaveBeenCalledTimes(2);
+				expect(execSync).toHaveBeenNthCalledWith(2, agent, ['audit'], {
+					nodeOptions: { cwd: '/project' },
+					throwOnError: false
+				});
 			}
 		}
 	);
 
-	it('reports Berry audit failures without falling back to yarn audit', async () => {
+	it('reports Berry audit failures without falling back to yarn audit', () => {
 		packageManagerVersion(4);
-		auditResult(1, ['audit unavailable']);
+		auditResult(1, 'audit unavailable');
 
-		await expect(auditDependencies('yarn', '/project')).resolves.toBe('audit unavailable');
+		expect(auditDependencies('yarn', '/project')).toBe('audit unavailable');
 
-		expect(exec).toHaveBeenCalledExactlyOnceWith('yarn', ['npm', 'audit'], {
+		expect(execSync).toHaveBeenCalledExactlyOnceWith('yarn', ['npm', 'audit'], {
 			nodeOptions: { cwd: '/project' },
 			throwOnError: false
 		});
