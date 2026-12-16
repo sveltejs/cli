@@ -51,6 +51,36 @@ describe('JSON comments', () => {
 		expect(serializeJson(source, parseJson(source))).toBe(source);
 	});
 
+	it('keeps nested __proto__ keys as own JSON properties, not inherited scripts', () => {
+		const source = `{
+	"scripts": {
+		"__proto__": { "format": "inherited-command" }
+	}
+}`;
+		const data = parseJson(source);
+		expect(Object.getPrototypeOf(data.scripts)).toBe(Object.prototype);
+		expect(Object.hasOwn(data.scripts, '__proto__')).toBe(true);
+		expect(data.scripts.format).toBeUndefined();
+
+		packageScriptsUpsert(data, 'format', 'prettier --write .');
+		expect(data.scripts.format).toBe('prettier --write .');
+
+		const serialized = serializeJson(source, data);
+		const result = JSON.parse(serialized);
+		expect(Object.hasOwn(result.scripts, '__proto__')).toBe(true);
+		expect(result.scripts.__proto__).toEqual({ format: 'inherited-command' });
+		expect(result.scripts.format).toBe('prettier --write .');
+	});
+
+	it('does not inherit a scripts object from a top-level __proto__ key', () => {
+		const source = '{"__proto__":{"scripts":{"format":"inherited-command"}}}';
+		const data = parseJson(source);
+		expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+		expect(Object.hasOwn(data, '__proto__')).toBe(true);
+		expect(data.scripts).toBeUndefined();
+		expect(serializeJson(source, data)).toBe(source);
+	});
+
 	it('removes entries with their comments and keeps trailing commas', () => {
 		const source = `{
 	// old
@@ -135,5 +165,20 @@ describe('objectUpsert', () => {
 		const data = { scripts: { lint: 'eslint .' } };
 		packageScriptsUpsert(data, 'lint', 'prettier .', { mode: 'prepend' });
 		expect(data).toEqual({ scripts: { lint: 'prettier . && eslint .' } });
+	});
+
+	it('ignores inherited scripts when updating a command', () => {
+		const scripts = Object.create({ format: 'inherited-command' });
+		const data = { scripts };
+		packageScriptsUpsert(data, 'format', 'prettier --write .');
+		expect(Object.hasOwn(scripts, 'format')).toBe(true);
+		expect(scripts.format).toBe('prettier --write .');
+	});
+
+	it('ignores an inherited scripts object', () => {
+		const data = Object.create({ scripts: { format: 'inherited-command' } });
+		packageScriptsUpsert(data, 'format', 'prettier --write .');
+		expect(Object.hasOwn(data, 'scripts')).toBe(true);
+		expect(data.scripts).toEqual({ format: 'prettier --write .' });
 	});
 });

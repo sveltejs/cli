@@ -307,7 +307,14 @@ function toValue(node: JsonNode): any {
 	if (node.type === 'literal') return node.value;
 	if (node.type === 'array') return node.items.map(toValue);
 	const obj: Record<string, unknown> = {};
-	for (const p of node.properties) obj[p.key] = toValue(p.value);
+	for (const p of node.properties) {
+		Object.defineProperty(obj, p.key, {
+			value: toValue(p.value),
+			enumerable: true,
+			writable: true,
+			configurable: true
+		});
+	}
 	return obj;
 }
 
