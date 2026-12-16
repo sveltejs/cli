@@ -148,7 +148,9 @@ class Patcher {
 		if (last) {
 			const nl = last.lead.lastIndexOf('\n');
 			if (nl === -1) return { lead: ' ', itemIndent: lineIndent(this.text, node.start) };
-			const itemIndent = last.lead.slice(nl + 1);
+			const lastEntry =
+				node.type === 'object' ? node.properties.at(-1)!.start : node.items.at(-1)!.start;
+			const itemIndent = lineIndent(this.text, lastEntry);
 			return { lead: this.eol + itemIndent, itemIndent };
 		}
 		const itemIndent = lineIndent(this.text, node.start) + this.indent;

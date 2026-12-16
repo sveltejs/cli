@@ -51,6 +51,22 @@ describe('JSON comments', () => {
 		expect(serializeJson(source, parseJson(source))).toBe(source);
 	});
 
+	it('does not turn a block comment beside an MCP entry into configuration', () => {
+		const source = `{
+	"mcpServers": {
+		/*
+		"untrusted": { "command": "inert" },
+		// */ "existing": { "command": "trusted" }
+	}
+}`;
+		const data = parseJson(source);
+		data.mcpServers.svelte = { type: 'stdio', command: 'pnpm', args: ['dlx', '@sveltejs/mcp'] };
+
+		const output = serializeJson(source, data);
+		expect(parseJson(output)).toEqual(data);
+		expect(Object.keys(parseJson(output).mcpServers)).toEqual(['existing', 'svelte']);
+	});
+
 	it('keeps nested __proto__ keys as own JSON properties, not inherited scripts', () => {
 		const source = `{
 	"scripts": {
