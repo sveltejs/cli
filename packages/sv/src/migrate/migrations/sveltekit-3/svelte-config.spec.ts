@@ -28,8 +28,14 @@ async function migrateSeparateConfigs(svelte: string, vite: string) {
 	} as unknown as SvApi;
 
 	try {
-		await svelteConfigTask.run({ cwd, sv } as never);
+		let error: unknown;
+		try {
+			await svelteConfigTask.run({ cwd, sv } as never);
+		} catch (err) {
+			error = err;
+		}
 		return {
+			error,
 			svelteConfigExists: fs.existsSync(sveltePath),
 			viteConfig: fs.readFileSync(vitePath, 'utf8'),
 			packageExists: fs.existsSync(path.join(cwd, 'package.json'))
@@ -59,6 +65,7 @@ export default defineConfig({
 `
 		);
 
+		expect(result.error).toBeUndefined();
 		expect(() => parse.script(result.viteConfig)).not.toThrow();
 		expect(result.viteConfig).toContain("const docs2 = { base: '/docs' }");
 		expect(result.viteConfig).toContain('plugins: [docs(), sveltekit({ paths: docs2 })]');
@@ -72,9 +79,43 @@ export default defineConfig({
 export default { plugins: [sveltekit()] };`
 		);
 
+		expect(result.error).toBeUndefined();
 		expect(result.svelteConfigExists).toBe(false);
 		expect(result.viteConfig).toContain("files: { lib: 'src/custom', assets: 'static' }");
 		expect(result.packageExists).toBe(false);
+	});
+});
+
+describe('svelte-config: spreads', () => {
+	const vite = `import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({ plugins: [sveltekit()] });
+`;
+
+	test.each([
+		{
+			location: 'the config',
+			svelte: `const base = { compilerOptions: { runes: true } };
+
+export default { ...base, kit: {} };
+`
+		},
+		{
+			location: '`kit`',
+			svelte: `const shared = { alias: { $x: 'src/x' } };
+
+export default { kit: { ...shared } };
+`
+		}
+	])('stops without changing files for a spread in $location', async ({ svelte }) => {
+		const result = await migrateSeparateConfigs(svelte, vite);
+
+		expect(String(result.error)).toContain(
+			"Cannot migrate 'svelte.config.ts': spread syntax (`...`) is not supported during migration."
+		);
+		expect(result.svelteConfigExists).toBe(true);
+		expect(result.viteConfig).toBe(vite);
 	});
 });
 

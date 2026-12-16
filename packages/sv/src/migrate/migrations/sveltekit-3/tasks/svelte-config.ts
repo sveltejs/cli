@@ -24,6 +24,14 @@ export default defineMigrationTask({
 		const originalConfigObject = svelteConfig.read(cwd);
 		if (!originalConfigObject) return;
 
+		// stop before deleting anything, otherwise the spread options are lost
+		const { config, kit } = originalConfigObject;
+		if ([...config.properties, ...kit.properties].some((prop) => prop.type === 'SpreadElement')) {
+			throw new Error(
+				`Cannot migrate '${configSource.path}': spread syntax (\`...\`) is not supported during migration. Remove them or write their values out explicitly, then re-run the migration.`
+			);
+		}
+
 		// delete the original config file, so that the we will use the vite config afterwards
 		sv.removeFile(configSource.path);
 
