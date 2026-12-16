@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import * as p from '@clack/prompts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import { getAddonDetails } from '../../addons/index.ts';
 import { fetchCommunityAddons } from '../../core/community-addons.ts';
 import {
@@ -19,13 +19,25 @@ import { createWorkspace } from '../../core/workspace.ts';
 import { getNextSteps, promptAddonQuestions, resolvePreferredOptions } from '../add.ts';
 
 // ESM namespace exports can't be spied on
-vi.mock('@clack/prompts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@clack/prompts')>()),
-	select: vi.fn(),
-	multiselect: vi.fn(),
-	autocompleteMultiselect: vi.fn(),
-	spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() }))
-}));
+vi.mock('@clack/prompts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@clack/prompts')>();
+	return {
+		...actual,
+		select: vi.fn(),
+		multiselect: vi.fn(),
+		autocompleteMultiselect: vi.fn(),
+		spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
+		log: {
+			...actual.log,
+			message: vi.fn(),
+			info: vi.fn(),
+			success: vi.fn(),
+			step: vi.fn(),
+			warn: vi.fn(),
+			error: vi.fn()
+		}
+	};
+});
 
 const select = vi.mocked(p.select);
 // a fixture, so a stale registry response can't break these tests
@@ -33,6 +45,20 @@ vi.mock('../../core/community-addons.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../core/community-addons.ts')>()),
 	fetchCommunityAddons: vi.fn(() => [{ name: 'x', description: 'X', downloads: 1 }])
 }));
+
+// prompts are mocked above, but the non-interactive stdin guard runs before
+// them: pretend the test process has an interactive terminal
+const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+beforeAll(() => {
+	Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+});
+afterAll(() => {
+	if (originalIsTTY) {
+		Object.defineProperty(process.stdin, 'isTTY', originalIsTTY);
+	} else {
+		Object.defineProperty(process.stdin, 'isTTY', { value: undefined, configurable: true });
+	}
+});
 
 const multiselect = vi.mocked(p.multiselect);
 const autocomplete = vi.mocked(p.autocompleteMultiselect);
@@ -85,7 +111,8 @@ async function prompt(addons: Array<Addon<any, any>>, cliOptions: Record<string,
 			addons: cliOptions
 		},
 		loadedAddons: addons.map((addon) => createLoadedAddon(addon)),
-		workspace
+		workspace,
+		command: 'add'
 	});
 }
 
@@ -269,6 +296,7 @@ describe('add-on picker', () => {
 		const { loadedAddons } = await prompt([], {});
 		expect(ids(loadedAddons)).toEqual([]);
 		expect(autocomplete).not.toHaveBeenCalled();
+		expect(vi.mocked(p.log.info)).toHaveBeenCalledWith(expect.stringContaining('offline'));
 	});
 
 	it('continues with official picks when [community] selects nothing', async () => {

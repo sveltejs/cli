@@ -67,7 +67,8 @@ describe('defineDemoPage', () => {
 
 			<svelte:head><title>x</title></svelte:head>
 			{@render children()}
-			<DemoLinks />"
+			<DemoLinks />
+			"
 		`);
 	});
 });

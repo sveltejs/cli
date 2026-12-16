@@ -42,9 +42,9 @@ export default defineMigration({
 		// required
 		tasks.add(packageJson, { prerequisite: true });
 		tasks.add(tsconfig, { prerequisite: true });
+		tasks.add(svelteConfig, { prerequisite: true });
 
 		// optional
-		tasks.add(svelteConfig, { prerequisite: false });
 		tasks.add(environment, { prerequisite: false });
 		tasks.add(paths, { prerequisite: false });
 		tasks.add(externalRedirects, { prerequisite: false });
