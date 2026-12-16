@@ -1,4 +1,11 @@
-import { coerceVersion, color, createPrinter, dedent, resolveCommandArray, transforms } from '@sveltejs/sv-utils';
+import {
+	coerceVersion,
+	color,
+	createPrinter,
+	dedent,
+	resolveCommandArray,
+	transforms
+} from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions } from '../core/options.ts';
 

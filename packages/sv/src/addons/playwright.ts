@@ -20,7 +20,17 @@ const addon: Addon<AddonOptions<PlaywrightOptions>, 'playwright'> = defineAddon(
 	shortDescription: 'browser testing',
 	homepage: 'https://playwright.dev',
 	options,
-	run: ({ sv, options, language, file, isKit, directory, cwd, dependencyVersion, packageManager }) => {
+	run: ({
+		sv,
+		options,
+		language,
+		file,
+		isKit,
+		directory,
+		cwd,
+		dependencyVersion,
+		packageManager
+	}) => {
 		const runScript = (script: string, args: string[] = []) =>
 			resolveCommandArray(packageManager, 'run', [script, ...args]).join(' ');
 
