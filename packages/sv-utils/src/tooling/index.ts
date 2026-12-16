@@ -123,6 +123,8 @@ export function stripAst<T>(node: T, propsToRemove: string[]): T {
 			continue;
 		}
 
+		if (key === 'value' && (node as { type?: string }).type === 'TemplateElement') continue;
+
 		const child = node[key];
 		if (child && typeof child === 'object') {
 			if (Array.isArray(child)) {
