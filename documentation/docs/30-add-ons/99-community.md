@@ -96,6 +96,39 @@ export default defineAddon({
 });
 ```
 
+### Running on new and existing projects
+
+An add-on can run in several situations:
+
+- **`sv create`** applies it to a newly scaffolded project.
+- **The first `sv add`** applies it to an existing project, which may have its own dependencies, configuration, and customizations. Check what is there before changing it.
+- **A later `sv add`** may apply the same add-on again. Make changes safe to repeat, support an incremental update when appropriate, or stop with an explanation if you cannot safely proceed.
+
+Use `setup` and `unsupported(reason)` for project-wide requirements, such as requiring SvelteKit. In `run`, inspect existing files or use `dependencyVersion(packageName)` before queuing edits. If you find a configuration you cannot safely modify, call `cancel(reason)` **before** queuing changes:
+
+```js
+import fs from 'node:fs';
+import path from 'node:path';
+import { defineAddon } from 'sv';
+
+export default defineAddon({
+	id: 'my-tool',
+	options: {},
+	setup: ({ isKit, unsupported }) => {
+		if (!isKit) unsupported('Requires SvelteKit');
+	},
+	run: ({ cwd, cancel, sv }) => {
+		if (fs.existsSync(path.join(cwd, 'my-tool.config.js'))) {
+			return cancel('my-tool.config.js already exists; configure it manually');
+		}
+
+		sv.file('my-tool.config.js', () => 'export default {};\n');
+	}
+});
+```
+
+This example deliberately stops on a second run rather than overwriting a configuration the user might have edited. For files you *can* update safely, prefer transforms that leave existing entries alone and only add what is missing.
+
 ## Development
 
 You can run your add-on locally using the `file:` protocol:
