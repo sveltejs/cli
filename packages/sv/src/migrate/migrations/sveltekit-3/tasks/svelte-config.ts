@@ -34,7 +34,7 @@ export default defineMigrationTask({
 		const { config, kit } = originalConfigObject;
 		if ([...config.properties, ...kit.properties].some((prop) => prop.type === 'SpreadElement')) {
 			throw new Error(
-				`Cannot migrate '${configSource.path}' because it uses a spread. Write these options out in the config object and run the migration again.`
+				`Cannot migrate '${configSource.path}': spread syntax (`...`) is not supported during migration. Remove them or write their values out explicitly, then re-run the migration.`
 			);
 		}
 
