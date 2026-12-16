@@ -46,6 +46,7 @@ describe('JSON comments', () => {
 	"first": 1
 }`);
 	});
+
 	it('keeps untouched text byte-identical', () => {
 		const source = '{\r\n    "a" :  1,  /* note */\r\n    "b": [ 1,2 ],\r\n}\r\n';
 		expect(serializeJson(source, parseJson(source))).toBe(source);
