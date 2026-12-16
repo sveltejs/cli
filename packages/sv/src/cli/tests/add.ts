@@ -5,6 +5,7 @@ import process from 'node:process';
 import * as p from '@clack/prompts';
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import { getAddonDetails } from '../../addons/index.ts';
+import { removeDirectory } from '../../core/common.ts';
 import { fetchCommunityAddons } from '../../core/community-addons.ts';
 import {
 	createLoadedAddon,
@@ -261,7 +262,7 @@ describe('next steps', () => {
 		try {
 			expect(steps.join('\n')).toContain('test-consumer:\n  - dep is visible');
 		} finally {
-			fs.rmSync(cwd, { recursive: true, force: true });
+			removeDirectory(cwd);
 		}
 	});
 });

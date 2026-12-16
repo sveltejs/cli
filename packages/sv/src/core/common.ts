@@ -450,3 +450,14 @@ export function stripControlChars(string: string): string {
 export function isSymlinkPermissionError(err: unknown): boolean {
 	return isNodeError(err) && (err.code === 'EPERM' || err.code === 'EACCES');
 }
+
+/**
+ * Recursively deletes a directory, retrying on Windows file locks.
+ *
+ * Native `.node` DLLs (rolldown, vite) can stay mapped by a lingering process
+ * after a test run, making cleanup fail with `EPERM`/`EBUSY` a few times
+ * before the lock clears.
+ */
+export function removeDirectory(dir: string): void {
+	fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}

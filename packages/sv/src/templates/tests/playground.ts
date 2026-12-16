@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import * as find from 'empathic/find';
 import { expect, test } from 'vitest';
+import { removeDirectory } from '../../core/common.ts';
 import { create } from '../index.ts';
 import {
 	detectPlaygroundDependencies,
@@ -172,9 +173,7 @@ test('detect versioned scoped dependencies from playground files', () => {
 
 test('download and convert playground e2e (svelte async)', async () => {
 	const directory = path.join(TEST_DIR, 'playground-e2e-svelte-async');
-	if (fs.existsSync(directory)) {
-		fs.rmSync(directory, { recursive: true });
-	}
+	removeDirectory(directory);
 
 	create({
 		cwd: directory,
@@ -224,9 +223,7 @@ test('download and convert playground e2e (svelte async)', async () => {
 
 test('download and convert playground e2e (pre svelte async)', async () => {
 	const directory = path.join(TEST_DIR, 'playground-e2e-pre-svelte-async');
-	if (fs.existsSync(directory)) {
-		fs.rmSync(directory, { recursive: true });
-	}
+	removeDirectory(directory);
 
 	create({
 		cwd: directory,

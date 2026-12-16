@@ -6,7 +6,7 @@ import { Command } from 'commander';
 import * as v from 'valibot';
 import * as common from '../core/common.ts';
 import { executeCommand, prepareSvApi } from '../core/engine.ts';
-import { formatFiles } from '../core/formatFiles.ts';
+import { formatFiles } from '../core/format-files.ts';
 import {
 	AGENT_NAMES,
 	exitOnInstallConflict,

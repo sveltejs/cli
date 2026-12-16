@@ -5,6 +5,7 @@ import * as find from 'empathic/find';
 import { exec } from 'tinyexec';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { createProject } from '../../cli/create.ts';
+import { removeDirectory } from '../../core/common.ts';
 import { type LanguageType, type TemplateType } from '../index.ts';
 
 /**
@@ -39,11 +40,11 @@ async function silenceOutput<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const ROOT = path.dirname(find.up('pnpm-workspace.yaml', { cwd: import.meta.dirname })!);
-const TEMPLATES_DIR = path.resolve(ROOT, 'packages', 'sv', 'src', 'create', 'templates');
+const TEMPLATES_DIR = path.resolve(ROOT, 'packages', 'sv', 'src', 'templates', 'templates');
 const TEST_DIR = path.resolve(ROOT, 'packages', 'sv', '.test-output', 'create');
 
 // prepare test pnpm workspace
-fs.rmSync(TEST_DIR, { recursive: true, force: true });
+removeDirectory(TEST_DIR);
 fs.mkdirSync(TEST_DIR, { recursive: true });
 
 fs.writeFileSync(path.join(TEST_DIR, 'pnpm-workspace.yaml'), 'packages:\n  - ./*\n');
@@ -74,7 +75,7 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 	for (const types of ['checkjs', 'typescript', 'none'] as LanguageType[]) {
 		const project = `${template}-${types}`;
 		const cwd = path.join(TEST_DIR, project);
-		fs.rmSync(cwd, { recursive: true, force: true });
+		removeDirectory(cwd);
 
 		if (template === 'demo' && types === 'typescript') {
 			const ignoredArtifact = path.join(cwd, 'static', 'ignored.json');

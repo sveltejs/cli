@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { saveAsset, listFiles, mkdirp } from '../utils.ts';
+import { saveAsset, listFiles, mkdirp } from '../../core/dist.ts';
 
 const addonsDir = path.resolve(import.meta.dirname, '../../addons');
 

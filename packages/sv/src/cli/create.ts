@@ -13,10 +13,12 @@ import {
 	type OptionValues,
 	type SetupResult
 } from '../core/config.ts';
-import { formatFiles } from '../core/formatFiles.ts';
+import { dist_dir } from '../core/dist.ts';
+import { formatFiles } from '../core/format-files.ts';
 import {
 	AGENT_NAMES,
 	addAllowBuilds,
+	addDevEngines,
 	addEngineStrict,
 	detectPackageManager,
 	exitOnInstallConflict,
@@ -32,15 +34,14 @@ import {
 	type TemplateType,
 	create as createKit,
 	templates
-} from '../create/index.ts';
+} from '../templates/index.ts';
 import {
 	detectPlaygroundDependencies,
 	downloadPlaygroundData,
 	parsePlaygroundUrl,
 	setupPlaygroundProject,
 	validatePlaygroundUrl
-} from '../create/playground.ts';
-import { dist_dir } from '../create/utils.ts';
+} from '../templates/playground.ts';
 import {
 	addonArgsHandler,
 	classifyAddons,
@@ -449,6 +450,7 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	);
 
 	addEngineStrict({ cwd: projectPath, packageManager });
+	addDevEngines({ cwd: projectPath, packageManager });
 	addAllowBuilds({ cwd: projectPath, packageManager, packages: ['esbuild'] });
 
 	let depsInstalled = false;

@@ -1,10 +1,9 @@
-// @ts-check
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { format } from 'oxfmt';
 import oxfmtConfig from '../../../../../oxfmt.config.ts';
-import { mkdirp } from '../utils.ts';
+import { mkdirp } from '../../core/dist.ts';
 
 /** @import { File, LanguageType } from '../index.ts' */
 /** @import { PackageJSON } from '../../core/common.ts' */
@@ -183,10 +182,11 @@ export async function generate_kit_template(dist) {
 						/** @type {string} */ attrs,
 						/** @type {string} */ typescript
 					) => {
-						const transformed = strip_typescript(typescript);
-
-						const contents = (await format('file.js', transformed, oxfmtConfig)).code
+						const stripped = strip_typescript(typescript);
+						const { code: formatted } = await format('file.js', stripped, oxfmtConfig);
+						const contents = formatted
 							.trim()
+							// indent each line so it sits correctly inside <script>
 							.replace(/^(.)/gm, '\t$1');
 
 						return `<script${attrs.replace(' lang="ts"', '')}>\n${contents}\n</script>`;
