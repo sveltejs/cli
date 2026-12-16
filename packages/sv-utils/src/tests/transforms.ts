@@ -24,7 +24,7 @@ describe('transforms', () => {
 				data.name = 'new';
 			})(input);
 
-			expect(result).toBe('{\n\t"name": "new"\n}\n');
+			expect(result).toBe('{"name":"new"}\n');
 		});
 
 		it('does not add a trailing newline when the source had none', () => {
@@ -33,7 +33,7 @@ describe('transforms', () => {
 				data.name = 'new';
 			})(input);
 
-			expect(result).toBe('{\n\t"name": "new"\n}');
+			expect(result).toBe('{"name":"new"}');
 		});
 
 		it('onError: calls handler and returns original content', () => {
