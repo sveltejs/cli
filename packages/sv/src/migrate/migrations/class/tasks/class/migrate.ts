@@ -9,6 +9,7 @@ export function migrateClassDirectives(content: string): {
 	migrated: boolean;
 } {
 	const { ast } = parse.svelte(content);
+	const lineCommentEnds = new Set(ast.comments.filter((c) => c.type === 'Line').map((c) => c.end));
 	const edits: Array<{ start: number; end: number; text: string }> = [];
 	let migrated = false;
 
@@ -63,7 +64,8 @@ export function migrateClassDirectives(content: string): {
 		});
 
 		const object = `{ ${properties.join(', ')} }`;
-		const base = existing && classValue(content, existing.value);
+		const hasSpread = attributes.some((attr) => attr.type === 'SpreadAttribute');
+		const base = existing && classValue(content, existing.value, hasSpread);
 		const value = base ? `[${base}, ${object}]` : object;
 		const target = existing ?? directives[0];
 		edits.push({ start: target.start, end: target.end, text: `class={${value}}` });
@@ -72,7 +74,8 @@ export function migrateClassDirectives(content: string): {
 		for (const directive of directives) {
 			if (directive === target) continue;
 			let from = directive.start;
-			while (/\s/.test(content[from - 1])) from--;
+			// Keep the newline terminating a // comment between attributes.
+			while (/\s/.test(content[from - 1]) && !lineCommentEnds.has(from - 1)) from--;
 			edits.push({ start: from, end: directive.end, text: '' });
 		}
 	}
@@ -80,10 +83,8 @@ export function migrateClassDirectives(content: string): {
 	function flag(start: number, message: string) {
 		const before = content.slice(0, start);
 		if (before.trimEnd().endsWith(`${message} -->`)) return;
-		const indent = before.slice(before.lastIndexOf('\n') + 1);
-		const text =
-			createMigrationTaskComment(message, 'svelte') + (indent.trim() ? '' : '\n' + indent);
-		edits.push({ start, end: start, text });
+		// Adding a newline here would change the rendered text in e.g. <pre>.
+		edits.push({ start, end: start, text: createMigrationTaskComment(message, 'svelte') });
 	}
 }
 
@@ -94,7 +95,7 @@ function quote(value: string) {
 function expression(content: string, node: SvelteAst.ExpressionTag | SvelteAst.ClassDirective) {
 	const source = content.slice(node.start, node.end);
 	const open = source.indexOf('{');
-	if (open === -1) return source.slice('class:'.length);
+	if (open === -1) return node.type === 'ClassDirective' ? node.name : source;
 
 	// Keep parentheses and comments outside the expression's AST range, including the
 	// newline after a trailing line comment. A bare sequence must stay a single value.
@@ -103,8 +104,17 @@ function expression(content: string, node: SvelteAst.ExpressionTag | SvelteAst.C
 	return node.expression.type === 'SequenceExpression' ? `(${value})` : value;
 }
 
-function classValue(content: string, value: SvelteAst.Attribute['value']) {
+function classValue(content: string, value: SvelteAst.Attribute['value'], hasSpread: boolean) {
 	if (value === true) return "'true'";
+	// With a spread, Svelte passes a lone quoted expression to clsx without stringifying it.
+	if (
+		hasSpread &&
+		Array.isArray(value) &&
+		value.length === 1 &&
+		value[0].type === 'ExpressionTag'
+	) {
+		value = value[0];
+	}
 	if (!Array.isArray(value)) {
 		// At the top level Svelte stringifies booleans and zero, but clsx drops them in arrays.
 		const node = value.expression;
@@ -113,7 +123,8 @@ function classValue(content: string, value: SvelteAst.Attribute['value']) {
 		}
 		return expression(content, value);
 	}
-	if (value.length === 1 && value[0].type === 'Text') {
+	// Keep whitespace between utilities visible to source scanners like Tailwind.
+	if (value.length === 1 && value[0].type === 'Text' && !/[\r\n\t]/.test(value[0].data)) {
 		return value[0].data && quote(value[0].data);
 	}
 

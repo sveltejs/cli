@@ -1,9 +1,13 @@
+import { log } from '@clack/prompts';
 import {
 	coerceVersion,
 	color,
+	isRangeWithin,
 	isVersionUnsupportedBelow,
-	loadPackageJson
+	loadPackageJson,
+	minVersion
 } from '@sveltejs/sv-utils';
+import type { PackageJSON } from '../../core/common.ts';
 import { defineMigration, type Task, type TaskRunOptions } from '../index.ts';
 
 /** A single-task migration for syntax introduced in Svelte 5. */
@@ -35,10 +39,19 @@ export function ensureSvelteVersion(
 	{ sv, cwd, dependencyVersion }: TaskRunOptions,
 	minimum: string
 ) {
+	const pkg: PackageJSON = loadPackageJson(cwd).data;
 	const svelteVersion = dependencyVersion('svelte');
 	if (svelteVersion && isVersionUnsupportedBelow(svelteVersion, minimum)) {
-		const { data: pkg } = loadPackageJson(cwd);
 		if (pkg.dependencies?.svelte) sv.dependency('svelte', minimum);
 		else sv.devDependency('svelte', minimum);
+	}
+
+	// Libraries may support a wider range than they use for development.
+	const peer = pkg.peerDependencies?.svelte;
+	const version = minVersion(minimum);
+	if (peer && !isRangeWithin(peer, `>=${version}`)) {
+		log.warn(
+			`Review peerDependencies.svelte in package.json: migrated components require Svelte ${version} or newer.`
+		);
 	}
 }

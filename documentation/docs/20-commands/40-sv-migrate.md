@@ -56,7 +56,7 @@ Replaces [`class:` directives](../svelte/class) with a single `class` attribute 
 
 The migration leaves an `@migration-task` comment when a spread could supply the `class` attribute or a directive could remove a class that's already present. Check dynamic class values for this overlap too: unlike `class:active`, `{ active: false }` in a class array won't remove `active` from another entry.
 
-Class objects and arrays require Svelte 5.16, so the migration updates `svelte` in your `package.json` if it allows an older version.
+To support class objects and arrays on custom elements as well as ordinary elements, the migration updates `svelte` in your `package.json` if it allows a version below 5.16.3. If you publish a library, review your `peerDependencies.svelte` range too.
 
 ### `const`
 

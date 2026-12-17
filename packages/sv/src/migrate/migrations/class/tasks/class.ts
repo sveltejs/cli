@@ -20,6 +20,6 @@ export default defineMigrationTask({
 			}
 		);
 
-		if (migrated) ensureSvelteVersion(options, '^5.16.0');
+		if (migrated) ensureSvelteVersion(options, '^5.16.3');
 	}
 });
