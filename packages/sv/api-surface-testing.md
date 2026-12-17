@@ -42,6 +42,7 @@ export type SetupTestOptions<Addons extends AddonMap> = {
 	kinds: Array<AddonTestCase<Addons>['kind']>;
 	filter?: (addonTestCase: AddonTestCase<Addons>) => boolean;
 	browser?: boolean;
+	install?: boolean;
 	preAdd?: (o: { addonTestCase: AddonTestCase<Addons>; cwd: string }) => Promise<void> | void;
 };
 export type PrepareServerOptions = {

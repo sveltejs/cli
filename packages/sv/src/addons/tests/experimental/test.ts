@@ -28,7 +28,8 @@ const { test, testCases } = setupTest(
 			}
 		],
 		filter: (addonTestCase) => addonTestCase.variant.includes('kit'),
-		browser: false
+		browser: false,
+		install: false
 	}
 );
 
