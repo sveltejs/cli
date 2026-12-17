@@ -54,9 +54,11 @@ Migrates `$app/stores` usage to `$app/state` in `.svelte` files. See the [migrat
 
 Replaces [`class:` directives](../svelte/class) with a single `class` attribute in `.svelte` files, in both legacy and runes mode. For example, `<div class="card" class:active class:disabled={!enabled}>` becomes `<div class={['card', { active, disabled: !enabled }]}>`.
 
-The migration leaves an `@migration-task` comment when a spread could supply the `class` attribute or a directive could remove a class that's already present. Check dynamic class values for this overlap too: unlike `class:active`, `{ active: false }` in a class array won't remove `active` from another entry.
+The migration leaves an `@migration-task` comment when a spread could supply the `class` attribute, a directive could remove a class that's already present, or merging classes could cause an `await` expression to run again on unrelated updates.
 
-To support class objects and arrays on custom elements as well as ordinary elements, the migration updates `svelte` in your `package.json` if it allows a version below 5.16.3. If you publish a library, review your `peerDependencies.svelte` range too.
+Review dynamic class values for overlaps: unlike `class:active`, `{ active: false }` in a class array won't remove `active` from another entry. If you rely on a boolean or `0` becoming a class name, convert it to a string explicitly. Class arrays ignore these values.
+
+To support class objects and arrays on custom elements as well as ordinary elements, the migration updates `svelte` in your `package.json` if it allows a version below 5.16.3. If the version can't be determined (for example, when using a package manager catalog), the migration warns you to check it manually. If you publish a library, review your `peerDependencies.svelte` range too.
 
 ### `const`
 
