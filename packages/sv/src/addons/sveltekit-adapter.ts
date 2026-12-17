@@ -225,8 +225,7 @@ const addon: Addon<AddonOptions<SveltekitAdapterOptions>, 'sveltekit-adapter'> =
 		const steps: string[] = [];
 		if (options.adapter === 'cloudflare') {
 			steps.push(
-				`Run ${color.command(resolveCommandArray(packageManager, 'run', ['gen']))} to update ${color.addon('cloudflare')} types`
-			);
+				`Run ${color.command(resolveCommandArray(packageManager, 'execute', ['cf', 'deploy']))} to deploy to ${color.addon('cloudflare')}`
 		}
 		if (
 			options.adapter === 'static' &&
