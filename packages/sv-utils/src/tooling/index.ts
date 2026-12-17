@@ -123,7 +123,8 @@ export function stripAst<T>(node: T, propsToRemove: string[]): T {
 			continue;
 		}
 
-		if (key === 'value' && (node as { type?: string }).type === 'TemplateElement') continue;
+		// Unlike Literal.raw, TemplateElement.value.raw is required by ESTree.
+		if (key === 'value' && 'type' in node && node.type === 'TemplateElement') continue;
 
 		const child = node[key];
 		if (child && typeof child === 'object') {
