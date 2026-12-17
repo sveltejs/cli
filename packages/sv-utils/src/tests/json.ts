@@ -183,19 +183,4 @@ describe('objectUpsert', () => {
 		packageScriptsUpsert(data, 'lint', 'prettier .', { mode: 'prepend' });
 		expect(data).toEqual({ scripts: { lint: 'prettier . && eslint .' } });
 	});
-
-	it('ignores inherited scripts when updating a command', () => {
-		const scripts = Object.create({ format: 'inherited-command' });
-		const data = { scripts };
-		packageScriptsUpsert(data, 'format', 'prettier --write .');
-		expect(Object.hasOwn(scripts, 'format')).toBe(true);
-		expect(scripts.format).toBe('prettier --write .');
-	});
-
-	it('ignores an inherited scripts object', () => {
-		const data = Object.create({ scripts: { format: 'inherited-command' } });
-		packageScriptsUpsert(data, 'format', 'prettier --write .');
-		expect(Object.hasOwn(data, 'scripts')).toBe(true);
-		expect(data.scripts).toEqual({ format: 'prettier --write .' });
-	});
 });

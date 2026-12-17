@@ -28,10 +28,8 @@ export function packageScriptsUpsert(
 	}
 ): void {
 	const { mode = 'append' } = options ?? {};
-	if (!Object.hasOwn(data, 'scripts')) data.scripts = {};
 	data.scripts ??= {};
 	const scripts: Record<string, string> = data.scripts;
-	if (!Object.hasOwn(scripts, key)) scripts[key] = value;
 	scripts[key] ??= value;
 	if (!scripts[key].includes(value)) {
 		if (mode === 'prepend') {
