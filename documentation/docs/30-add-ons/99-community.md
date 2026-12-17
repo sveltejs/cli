@@ -127,7 +127,7 @@ export default defineAddon({
 });
 ```
 
-This example deliberately stops on a second run rather than overwriting a configuration the user might have edited. For files you *can* update safely, prefer transforms that leave existing entries alone and only add what is missing.
+This example deliberately stops on a second run rather than overwriting a configuration the user might have edited. For files you _can_ update safely, prefer transforms that leave existing entries alone and only add what is missing.
 
 ## Development
 
