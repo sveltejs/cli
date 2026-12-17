@@ -17,6 +17,7 @@ import { formatFiles } from '../core/formatFiles.ts';
 import {
 	AGENT_NAMES,
 	addAllowBuilds,
+	addDevEngines,
 	addEngineStrict,
 	detectPackageManager,
 	exitOnInstallConflict,
@@ -449,6 +450,7 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 	);
 
 	addEngineStrict({ cwd: projectPath, packageManager });
+	addDevEngines({ cwd: projectPath, packageManager });
 	addAllowBuilds({ cwd: projectPath, packageManager, packages: ['esbuild'] });
 
 	let depsInstalled = false;
