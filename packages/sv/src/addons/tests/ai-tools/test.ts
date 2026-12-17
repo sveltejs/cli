@@ -95,6 +95,7 @@ const { test, testCases } = setupTest(
 			}
 		],
 		browser: false,
+		install: false,
 		// test only one as it's not depending on project variants
 		filter: (addonTestCase) => addonTestCase.variant === 'kit-ts',
 		preAdd: ({ cwd, addonTestCase }) => {

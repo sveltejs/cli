@@ -16,7 +16,8 @@ const { test, testCases } = setupTest(
 				}
 			}
 		],
-		browser: false
+		browser: false,
+		install: false
 	}
 );
 

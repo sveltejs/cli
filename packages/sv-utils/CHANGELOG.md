@@ -1,5 +1,25 @@
 # @sveltejs/sv-utils
 
+## 1.3.0
+
+### Minor Changes
+
+- feat: allow comments in `json` transforms ([#1381](https://github.com/sveltejs/cli/pull/1381))
+
+### Patch Changes
+
+- fix(sv-utils): keep template literals intact in `js.common.parseExpression` and `js.common.areNodesEqual` ([#1580](https://github.com/sveltejs/cli/pull/1580))
+
+- fix: Preserve the source's trailing newline in generated code ([#1565](https://github.com/sveltejs/cli/pull/1565))
+
+- fix(sv-utils): match whole lines for key-only entries in `text.add` ([#1563](https://github.com/sveltejs/cli/pull/1563))
+
+## 1.2.1
+
+### Patch Changes
+
+- chore(migrate): require svelte 5.59.2 for trailing-comment parsing ([#1544](https://github.com/sveltejs/cli/pull/1544))
+
 ## 1.2.0
 
 ### Minor Changes

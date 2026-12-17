@@ -90,8 +90,13 @@ export const migrate = new Command('migrate')
 			}
 
 			if (!verifiedMigrationName) {
+				const message = 'Select a migration to run';
+				common.assertPrompt(
+					message,
+					'Pass the migration as an argument, e.g. "sv migrate <migration>".'
+				);
 				verifiedMigrationName = await p.autocomplete({
-					message: 'Select a migration to run',
+					message,
 					options: migrations.map((m) => ({
 						value: m.id,
 						label: m.id,
@@ -239,13 +244,15 @@ async function determineTasks(
 
 	const tasksToRun = [...prerequisiteTasks];
 	if (options.tasks) {
-		tasksToRun.push(...selectTasksFromArgs(options.tasks, selectableTasks));
+		tasksToRun.push(...selectTasksFromArgs(options.tasks, selectableTasks, prerequisiteTasks));
 	} else if (selectableTasks.length > 0) {
 		const prerequisiteIds = prerequisiteTasks.map((t) => t.id).join(', ');
+		const message = prerequisiteTasks.length
+			? `Select tasks to run; prerequisites always included: ${color.command(prerequisiteIds)}`
+			: 'Select the tasks to run';
+		common.assertPrompt(message, 'Pass the tasks to run with --tasks, e.g. --tasks <task...>.');
 		const selectedTaskIds = await p.multiselect({
-			message: prerequisiteTasks.length
-				? `Select tasks to run; prerequisites always included: ${color.command(prerequisiteIds)}`
-				: 'Select the tasks to run',
+			message,
 			options: selectableTasks.map((t) => ({
 				value: t.id,
 				label: t.id,
@@ -276,8 +283,10 @@ async function determineTasks(
 	p.note(`- ${recapMessage}`, 'Migration steps', { format: (line) => line });
 
 	if (!options.confirm) {
+		const message = 'Do you want to proceed?';
+		common.assertPrompt(message, 'Rerun with --confirm to skip the confirmation.');
 		const proceed = await p.confirm({
-			message: 'Do you want to proceed?',
+			message,
 			initialValue: false
 		});
 
@@ -319,7 +328,11 @@ export function formatAvailableTasks(tasks: TaskWithOptions[]) {
 		.join('\n');
 }
 
-export function selectTasksFromArgs(selectedTaskIds: string[], selectableTasks: TaskWithOptions[]) {
+export function selectTasksFromArgs(
+	selectedTaskIds: string[],
+	selectableTasks: TaskWithOptions[],
+	prerequisiteTasks: TaskWithOptions[] = []
+) {
 	if (
 		selectedTaskIds.length > 1 &&
 		(selectedTaskIds.includes('all') || selectedTaskIds.includes('prerequisite'))
@@ -339,7 +352,9 @@ export function selectTasksFromArgs(selectedTaskIds: string[], selectableTasks: 
 		return selectableTasks;
 	}
 
-	const invalidTasks = selectedTaskIds.filter((id) => !selectableTasks.some((t) => t.id === id));
+	// prerequisites always run, so naming one is fine
+	const knownTasks = [...prerequisiteTasks, ...selectableTasks];
+	const invalidTasks = selectedTaskIds.filter((id) => !knownTasks.some((t) => t.id === id));
 	if (invalidTasks.length > 0) {
 		common.errorAndExit(
 			`Unknown migration task${invalidTasks.length === 1 ? '' : 's'}: ${invalidTasks

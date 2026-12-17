@@ -49,6 +49,7 @@ const { test, testCases } = setupTest(
 	{
 		kinds: [{ type: 'default', options: { 'enhanced-img': {} } }],
 		browser: false,
+		install: false,
 		preAdd: ({ cwd }) => {
 			const dir = path.resolve(cwd, 'src/fixtures');
 			fs.mkdirSync(dir, { recursive: true });

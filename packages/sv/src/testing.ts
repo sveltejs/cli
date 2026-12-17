@@ -193,6 +193,9 @@ export type SetupTestOptions<Addons extends AddonMap> = {
 	kinds: Array<AddonTestCase<Addons>['kind']>;
 	filter?: (addonTestCase: AddonTestCase<Addons>) => boolean;
 	browser?: boolean;
+	// todo: invert this in the next major
+	/** @default true */
+	install?: boolean;
 	preAdd?: (o: { addonTestCase: AddonTestCase<Addons>; cwd: string }) => Promise<void> | void;
 };
 
@@ -302,7 +305,11 @@ export function createSetupTest(
 		const templatesDir = inject('templatesDir');
 		const variants = inject('variants');
 
-		const withBrowser = options?.browser ?? true;
+		// `install` defaults to `true` to stay backwards compatible, since `createSetupTest`
+		// is a public API (https://svelte.dev/docs/cli/community#Testing).
+		// Suites that don't need `node_modules` (file-assertion suites) should opt out with
+		// `install: false`. Consider flipping the default to `false` in the next major.
+		const { browser: withBrowser = true, install: withInstall = true } = options ?? {};
 
 		let create: ReturnType<typeof createProject>;
 		let browser: Awaited<ReturnType<typeof import('@playwright/test').chromium.launch>>;
@@ -377,12 +384,14 @@ export function createSetupTest(
 				addAllowBuilds({ cwd, packageManager: 'pnpm', packages: ['esbuild'] });
 			}
 
-			const installDir = path.resolve(cwd, testName);
-			const install = await exec('pnpm', ['install'], { nodeOptions: { cwd: installDir } });
-			if (install.exitCode !== 0) {
-				throw new Error(
-					`pnpm install failed in ${installDir}\n  stdout: ${install.stdout}\n  stderr: ${install.stderr}`
-				);
+			if (withInstall) {
+				const installDir = path.resolve(cwd, testName);
+				const install = await exec('pnpm', ['install'], { nodeOptions: { cwd: installDir } });
+				if (install.exitCode !== 0) {
+					throw new Error(
+						`pnpm install failed in ${installDir}\n  stdout: ${install.stdout}\n  stderr: ${install.stderr}`
+					);
+				}
 			}
 		});
 

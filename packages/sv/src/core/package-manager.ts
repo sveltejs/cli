@@ -7,6 +7,7 @@ import {
 	type AgentName,
 	commandExists,
 	color,
+	coerceVersion,
 	detect,
 	isVersionUnsupportedBelow,
 	pm,
@@ -73,7 +74,7 @@ export async function packageManagerPrompt(cwd: string): Promise<AgentName | und
 
 	// If we are in a non interactive environment just go with the detected package manager.
 	// There is no need to prompt in that case.
-	if (!process.stdout.isTTY) return agent;
+	if (!process.stdin.isTTY || !process.stdout.isTTY) return agent;
 
 	const agentOptions = [
 		{ label: 'None', value: undefined },
@@ -210,6 +211,32 @@ export function addEngineStrict(options: ProjectOptions): void {
 			)
 		);
 	}
+}
+
+const fallbackNodeVersion = /* update-deps: node@26 */ '^26.15.0';
+const fallbackPnpmVersion = /* update-deps: pnpm */ '^12.29.0';
+
+/**
+ * When `pnpm` is selected, pin the project's `devEngines` to the pnpm and node
+ * actually in play, so the project reproduces its toolchain anywhere.
+ */
+export function addDevEngines(options: ProjectOptions): void {
+	if (options.packageManager !== 'pnpm') return;
+
+	const detected = pm.version({ cwd: options.cwd, packageManager: 'pnpm' });
+	const pmVersion = detected ? `^${detected.version}` : fallbackPnpmVersion;
+	const nodeVersion = coerceVersion(process.versions.node ?? '').version;
+	const runtimeVersion = nodeVersion ? `^${nodeVersion}` : fallbackNodeVersion;
+
+	transformFile(
+		path.join(options.cwd, 'package.json'),
+		transforms.json((file) => {
+			file.data.devEngines ??= {
+				packageManager: { name: 'pnpm', version: pmVersion, onFail: 'download' },
+				runtime: { name: 'node', version: runtimeVersion, onFail: 'download' }
+			};
+		})
+	);
 }
 
 /** Missing file is treated as empty, so the transform can create it. */

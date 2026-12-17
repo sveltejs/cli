@@ -10,7 +10,8 @@ const { test, testCases } = setupTest(
 			{ type: 'demo', options: { playwright: { demo: true } } },
 			{ type: 'no-demo', options: { playwright: { demo: false } } }
 		],
-		browser: false
+		browser: false,
+		install: false
 	}
 );
 

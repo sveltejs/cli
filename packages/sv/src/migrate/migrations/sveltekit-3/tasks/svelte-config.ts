@@ -19,16 +19,18 @@ export default defineMigrationTask({
 	run: ({ sv, cwd }) => {
 		const configSource = svelteConfig.find(cwd);
 
-		if (!configSource) return; // no config found
-		if (configSource.kind === 'vite') {
-			svelteConfig.edit({ sv, cwd }, ({ config }) => {
-				if (!removeFilesLib(config)) return false;
-			});
-			return;
-		}
+		if (!configSource || configSource.kind === 'vite') return;
 
 		const originalConfigObject = svelteConfig.read(cwd);
 		if (!originalConfigObject) return;
+
+		// stop before deleting anything, otherwise the spread options are lost
+		const { config, kit } = originalConfigObject;
+		if ([...config.properties, ...kit.properties].some((prop) => prop.type === 'SpreadElement')) {
+			throw new Error(
+				`Cannot migrate '${configSource.path}': spread syntax (\`...\`) is not supported during migration. Remove them or write their values out explicitly, then re-run the migration.`
+			);
+		}
 
 		// delete the original config file, so that the we will use the vite config afterwards
 		sv.removeFile(configSource.path);
@@ -148,12 +150,6 @@ export default defineMigrationTask({
 							delete keyedConfig.prerender;
 						}
 					}
-				}
-
-				// `files.lib` was removed alongside the `$lib` alias; a leftover fails config validation
-				if (key === 'files' && value.type === 'ObjectExpression') {
-					js.object.removeProperty(value, { name: 'lib' });
-					if (value.properties.length === 0) delete keyedConfig.files;
 				}
 
 				// `csrf: { checkOrigin: false }` is deprecated; the equivalent is now
@@ -297,22 +293,6 @@ function forEachNode(root: unknown, visit: (node: AstTypes.Node) => void): void 
 		if (key === 'loc' || key === 'range' || key === 'parent') continue;
 		forEachNode(node[key], visit);
 	}
-}
-
-/**
- * Drops the `files.lib` option from a kit config object, deleting `files` itself when it only
- * contained `lib`.
- * Returns whether anything was removed.
- */
-function removeFilesLib(config: AstTypes.ObjectExpression): boolean {
-	const filesProp = js.object.findProperty(config, { name: 'files' });
-	if (!filesProp) return false;
-	const files = filesProp.value;
-	if (files.type !== 'ObjectExpression') return false;
-
-	if (!js.object.removeProperty(files, { name: 'lib' })) return false;
-	if (files.properties.length === 0) js.object.removeProperty(config, { name: 'files' });
-	return true;
 }
 
 /**
