@@ -108,7 +108,7 @@ export async function createWorkspace({
 	const directory = override?.directory
 		? override.directory
 		: isKit
-			? { src: 'src', ...parseKitOptions(resolvedCwd) }
+			? parseKitOptions(resolvedCwd)
 			: { src: 'src', lib: 'src/lib', kitRoutes: 'src/routes' };
 
 	const stylesheet: `${string}/layout.css` | 'src/app.css' = isKit
@@ -173,13 +173,13 @@ export function findWorkspaceRoot(cwd: string): string {
 }
 
 /**
- * Reads `kit.files.lib` / `kit.files.routes` from wherever the config lives - a
+ * Reads `kit.files.src` / `kit.files.lib` / `kit.files.routes` from wherever the config lives - a
  * `svelte.config.{js,ts}` default export, or the object passed to `sveltekit()` in a
- * `vite.config.{js,ts}`. Falls back to the SvelteKit defaults when no config is found
- * (e.g. a freshly created project that keeps its config in `vite.config.js`).
+ * `vite.config.{js,ts}`. Falls back to the SvelteKit defaults when no config is found,
+ * and resolves default lib/routes paths relative to the configured source directory.
  */
-function parseKitOptions(cwd: string): { lib: string; kitRoutes: string } {
-	const fallback = { lib: 'src/lib', kitRoutes: 'src/routes' };
+function parseKitOptions(cwd: string): Workspace['directory'] {
+	const fallback = { src: 'src', lib: 'src/lib', kitRoutes: 'src/routes' };
 
 	let kit;
 	try {
@@ -191,15 +191,18 @@ function parseKitOptions(cwd: string): { lib: string; kitRoutes: string } {
 		return fallback;
 	}
 
-	const files = js.object.property(kit, { name: 'files', fallback: js.object.create({}) });
-	const routes = js.object.property(files, {
-		name: 'routes',
-		fallback: js.common.createLiteral('')
-	});
-	const lib = js.object.property(files, { name: 'lib', fallback: js.common.createLiteral('') });
+	const files = js.object.findProperty(kit, { name: 'files' })?.value;
+	if (files?.type !== 'ObjectExpression') return fallback;
+
+	const stringProperty = (name: string): string | undefined => {
+		const value = js.object.findProperty(files, { name })?.value;
+		return value?.type === 'Literal' && typeof value.value === 'string' ? value.value : undefined;
+	};
+	const src = stringProperty('src') ?? fallback.src;
 
 	return {
-		lib: (lib.value as string) || fallback.lib,
-		kitRoutes: (routes.value as string) || fallback.kitRoutes
+		src,
+		lib: stringProperty('lib') || path.posix.join(src, 'lib'),
+		kitRoutes: stringProperty('routes') || path.posix.join(src, 'routes')
 	};
 }
