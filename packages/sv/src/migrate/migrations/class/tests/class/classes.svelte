@@ -1,5 +1,5 @@
 <script lang="ts">
-	let { active, enabled, size, classes, props, tag } = $props();
+	let { class: Class, active, enabled, size, classes, props, tag } = $props();
 	const example = '<p class:active>';
 </script>
 
@@ -8,6 +8,13 @@
 <div class="card" class:active class:disabled={!enabled}></div>
 <div class:active={active} id="card" class:is-large={size > 2} class:sm:hover={enabled}></div>
 <div class:active={active as boolean} title="example" class={classes}></div>
+<div {Class} class:active></div>
+<div class="card"
+	// toggle selection
+	class:active></div>
+<div class="flex p-4
+	bg-white `test` &#36;&#123;x}" class:hidden={false}></div>
+<my-button class:active></my-button>
 <div class="" class:active></div>
 <div class={false} class:true={true} class:__proto__={active}></div>
 <div class='a&amp;b it&apos;s' class:active></div>
