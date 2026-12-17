@@ -325,7 +325,10 @@ function editFile(
 		const exists = fileExists(workspace.cwd, file);
 		if (exists && !fs.statSync(path.resolve(workspace.cwd, file)).isFile()) return;
 
-		const content = exists ? loadFile(workspace.cwd, file) : '';
+		const source = exists ? loadFile(workspace.cwd, file) : '';
+		// Svelte strips a leading BOM before computing AST positions. Edit the same text.
+		const bom = file.endsWith('.svelte') && source.startsWith('\uFEFF') ? '\uFEFF' : '';
+		const content = source.slice(bom.length);
 		const skip = include === undefined ? false : !include(content);
 		if (skip) return;
 
@@ -337,8 +340,8 @@ function editFile(
 			return;
 		}
 
-		const diffMinimizedEditedContent = minimizeDiff(content, editedContent);
-		file = saveFile(workspace.cwd, file, diffMinimizedEditedContent, options.saveFileInfix);
+		const updated = bom + minimizeDiff(content, editedContent);
+		file = saveFile(workspace.cwd, file, updated, options.saveFileInfix);
 		modifiedFiles.add(file);
 	} catch (e) {
 		if (e instanceof Error) {
