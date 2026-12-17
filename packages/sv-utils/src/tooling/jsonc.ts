@@ -1,3 +1,5 @@
+import { guessIndentString } from './indent.ts';
+
 type Literal = { type: 'literal'; start: number; end: number; value: unknown };
 type Property = { key: string; start: number; keyEnd: number; value: JsonNode };
 type ObjectNode = { type: 'object'; start: number; end: number; properties: Property[] };
@@ -20,10 +22,11 @@ export function parseJsonc(text: string): any {
 }
 
 /** Applies the minimal text edits turning `original` into `data`, keeping comments and formatting. */
-export function patchJsonc(original: string, data: unknown, indent: string): string {
+export function patchJsonc(original: string, data: unknown): string {
 	const { root } = parseTree(original);
+	const indent = guessIndentString(original);
 	const eol = original.includes('\r\n') ? '\r\n' : '\n';
-	const patcher = new Patcher(original, indent, eol);
+	const patcher = new Patcher(original, { indent, eol });
 	return original.slice(0, root.start) + patcher.patch(root, data) + original.slice(root.end);
 }
 
@@ -32,7 +35,7 @@ class Patcher {
 	private indent: string;
 	private eol: string;
 
-	constructor(text: string, indent: string, eol: string) {
+	constructor(text: string, { indent, eol }: { indent: string; eol: string }) {
 		this.text = text;
 		this.indent = indent;
 		this.eol = eol;
