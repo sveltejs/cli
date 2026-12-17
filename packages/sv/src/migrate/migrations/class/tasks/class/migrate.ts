@@ -1,4 +1,4 @@
-import { Walker, parse, type SvelteAst } from '@sveltejs/sv-utils';
+import { Walker, parse, type AstTypes, type SvelteAst } from '@sveltejs/sv-utils';
 import { createMigrationTaskComment } from '../../../../migration-task.ts';
 
 type Element = SvelteAst.RegularElement | SvelteAst.SvelteElement;
@@ -33,7 +33,7 @@ export function migrateClassDirectives(content: string): {
 
 	return { code: edits.length ? code + content.slice(offset) : false, migrated };
 
-	function migrate({ attributes, start }: Element) {
+	function migrate({ type, attributes, start }: Element) {
 		const directives = attributes.filter((attr) => attr.type === 'ClassDirective');
 		if (!directives.length) return;
 
@@ -54,6 +54,20 @@ export function migrateClassDirectives(content: string): {
 			return flag(start, 'resolve overlapping classes before replacing the class: directives');
 		}
 
+		// Combining separately tracked expressions can re-run an await on unrelated updates.
+		const expressions = directives.map((d) => d.expression);
+		if (existing && existing.value !== true) {
+			for (const part of [existing.value].flat()) {
+				if (part.type === 'ExpressionTag') expressions.push(part.expression);
+			}
+		}
+		if (expressions.length > 1 && expressions.some(hasAwait)) {
+			return flag(
+				start,
+				'move awaited class expressions into separate derived values before merging classes'
+			);
+		}
+
 		const properties = directives.map((directive) => {
 			const name: string = directive.name;
 			const value = expression(content, directive);
@@ -64,11 +78,17 @@ export function migrateClassDirectives(content: string): {
 		});
 
 		const object = `{ ${properties.join(', ')} }`;
-		const hasSpread = attributes.some((attr) => attr.type === 'SpreadAttribute');
-		const base = existing && classValue(content, existing.value, hasSpread);
+		// Dynamic elements also use Svelte's spread attribute handling on the client.
+		const usesSpread =
+			type === 'SvelteElement' || attributes.some((attr) => attr.type === 'SpreadAttribute');
+		const base = existing && classValue(content, existing.value, usesSpread);
 		const value = base ? `[${base}, ${object}]` : object;
 		const target = existing ?? directives[0];
-		edits.push({ start: target.start, end: target.end, text: `class={${value}}` });
+		edits.push({
+			start: target.start,
+			end: target.end,
+			text: `class={${value}}` + separator(target.end)
+		});
 		migrated = true;
 
 		for (const directive of directives) {
@@ -76,8 +96,13 @@ export function migrateClassDirectives(content: string): {
 			let from = directive.start;
 			// Keep the newline terminating a // comment between attributes.
 			while (/\s/.test(content[from - 1]) && !lineCommentEnds.has(from - 1)) from--;
-			edits.push({ start: from, end: directive.end, text: '' });
+			edits.push({ start: from, end: directive.end, text: separator(directive.end) });
 		}
+	}
+
+	// Quoted attributes can abut the next attribute, but an unquoted expression would absorb it.
+	function separator(end: number) {
+		return /[\s>]/.test(content[end]) || content.startsWith('/>', end) ? '' : ' ';
 	}
 
 	function flag(start: number, message: string) {
@@ -88,8 +113,24 @@ export function migrateClassDirectives(content: string): {
 	}
 }
 
+function hasAwait(expression: AstTypes.Expression) {
+	let found = false;
+	Walker.walk<AstTypes.Node, null>(expression, null, {
+		AwaitExpression(_, { stop }) {
+			found = true;
+			stop();
+		},
+		// An await inside a callback isn't part of the template expression.
+		ArrowFunctionExpression() {},
+		FunctionExpression() {}
+	});
+	return found;
+}
+
 function quote(value: string) {
-	return /['\\\r\n]/.test(value) ? JSON.stringify(value) : `'${value}'`;
+	// Keep whitespace between utilities visible to source scanners like Tailwind.
+	if (/[\r\n\t]/.test(value)) return '`' + value.replace(/`|\\|\$\{/g, '\\$&') + '`';
+	return /['\\]/.test(value) ? JSON.stringify(value) : `'${value}'`;
 }
 
 function expression(content: string, node: SvelteAst.ExpressionTag | SvelteAst.ClassDirective) {
@@ -123,21 +164,16 @@ function classValue(content: string, value: SvelteAst.Attribute['value'], hasSpr
 		}
 		return expression(content, value);
 	}
-	// Keep whitespace between utilities visible to source scanners like Tailwind.
-	if (value.length === 1 && value[0].type === 'Text' && !/[\r\n\t]/.test(value[0].data)) {
+	if (value.length === 1 && value[0].type === 'Text') {
 		return value[0].data && quote(value[0].data);
 	}
 
-	// Quoted interpolations are strings, with null and undefined rendered as empty strings.
-	let template = '`';
-	for (const part of value) {
-		if (part.type === 'Text') {
-			template += part.data.replace(/`|\\|\$\{/g, '\\$&');
-		} else {
-			template += `\${(${expression(content, part)}) ?? ''}`;
-		}
-	}
-	return template + '`';
+	// join('') stringifies interpolations and renders null and undefined as empty strings
+	// without generating `?? ''` fallbacks that TypeScript can reject as unreachable.
+	const parts = value.map((part) =>
+		part.type === 'Text' ? quote(part.data) : expression(content, part)
+	);
+	return `[${parts.join(', ')}].join('')`;
 }
 
 function overlaps(value: SvelteAst.Attribute['value'], names: Set<string>) {

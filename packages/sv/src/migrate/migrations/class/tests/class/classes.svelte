@@ -20,6 +20,10 @@
 <div class='a&amp;b it&apos;s' class:active></div>
 <div class="size-{size} `test` &#36;&#123;x}" class:active></div>
 <div class="{classes}" class:active></div>
+<div class="item-{enabled ? 'on' : 'off'} row-{size % 2}" class:active></div>
+<div class="item-{enabled ? size : null}" class:active></div>
+<svelte:element this={tag} class="{classes}" class:active />
+<svelte:element this={tag} class="{['card', classes]}" class:active />
 <button {...props} class="{classes}" class:active>Save</button>
 <div {...props} class="{['card', classes]}" class:active></div>
 <div {...props} class="{false}" class:active></div>

@@ -1,6 +1,5 @@
 import { log } from '@clack/prompts';
 import {
-	coerceVersion,
 	color,
 	isRangeWithin,
 	isVersionUnsupportedBelow,
@@ -24,8 +23,7 @@ export function defineSvelteMigration(task: Task) {
 						`Point to one with ${color.command('--cwd <path>')}, or see ${color.command('sv migrate --help')}.`
 				);
 
-			const { major } = coerceVersion(svelteVersion);
-			if (major && major < 5) {
+			if (isSvelteBelow(svelteVersion, '5')) {
 				requires('svelte-5');
 			}
 		},
@@ -35,20 +33,33 @@ export function defineSvelteMigration(task: Task) {
 	});
 }
 
+function isSvelteBelow(range: string, minimum: string) {
+	// A catalog name like `catalog:svelte5` isn't a version, even if it contains digits.
+	if (range.startsWith('catalog:')) return undefined;
+	return isVersionUnsupportedBelow(range, minimum);
+}
+
 export function ensureSvelteVersion(
 	{ sv, cwd, dependencyVersion }: TaskRunOptions,
 	minimum: string
 ) {
 	const pkg: PackageJSON = loadPackageJson(cwd).data;
 	const svelteVersion = dependencyVersion('svelte');
-	if (svelteVersion && isVersionUnsupportedBelow(svelteVersion, minimum)) {
-		if (pkg.dependencies?.svelte) sv.dependency('svelte', minimum);
-		else sv.devDependency('svelte', minimum);
+	const version = minVersion(minimum);
+	if (svelteVersion) {
+		const unsupported = isSvelteBelow(svelteVersion, minimum);
+		if (unsupported === undefined) {
+			log.warn(
+				`Could not determine the Svelte version from "${svelteVersion}". Check that your project uses Svelte ${version} or newer.`
+			);
+		} else if (unsupported) {
+			if (pkg.dependencies?.svelte) sv.dependency('svelte', minimum);
+			else sv.devDependency('svelte', minimum);
+		}
 	}
 
 	// Libraries may support a wider range than they use for development.
 	const peer = pkg.peerDependencies?.svelte;
-	const version = minVersion(minimum);
 	if (peer && !isRangeWithin(peer, `>=${version}`)) {
 		log.warn(
 			`Review peerDependencies.svelte in package.json: migrated components require Svelte ${version} or newer.`
