@@ -19,13 +19,25 @@ import { createWorkspace } from '../../core/workspace.ts';
 import { getNextSteps, promptAddonQuestions, resolvePreferredOptions } from '../add.ts';
 
 // ESM namespace exports can't be spied on
-vi.mock('@clack/prompts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@clack/prompts')>()),
-	select: vi.fn(),
-	multiselect: vi.fn(),
-	autocompleteMultiselect: vi.fn(),
-	spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() }))
-}));
+vi.mock('@clack/prompts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@clack/prompts')>();
+	return {
+		...actual,
+		select: vi.fn(),
+		multiselect: vi.fn(),
+		autocompleteMultiselect: vi.fn(),
+		spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
+		log: {
+			...actual.log,
+			message: vi.fn(),
+			info: vi.fn(),
+			success: vi.fn(),
+			step: vi.fn(),
+			warn: vi.fn(),
+			error: vi.fn()
+		}
+	};
+});
 
 const select = vi.mocked(p.select);
 // a fixture, so a stale registry response can't break these tests
@@ -284,6 +296,7 @@ describe('add-on picker', () => {
 		const { loadedAddons } = await prompt([], {});
 		expect(ids(loadedAddons)).toEqual([]);
 		expect(autocomplete).not.toHaveBeenCalled();
+		expect(vi.mocked(p.log.info)).toHaveBeenCalledWith(expect.stringContaining('offline'));
 	});
 
 	it('continues with official picks when [community] selects nothing', async () => {

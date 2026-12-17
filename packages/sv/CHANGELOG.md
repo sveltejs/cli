@@ -1,5 +1,21 @@
 # sv
 
+## 1.10.1
+
+### Patch Changes
+
+- fix(migrate): preserve custom lib aliases ([#1571](https://github.com/sveltejs/cli/pull/1571))
+
+- fix(migrate): make `svelte-config` a prerequisite task of the `sveltekit-3` migration ([#1569](https://github.com/sveltejs/cli/pull/1569))
+
+- fix(migrate): stop the `sveltekit-3` migration when `svelte.config` uses a spread, instead of losing its options ([#1568](https://github.com/sveltejs/cli/pull/1568))
+
+- fix(create): use `devEngines` when `pnpm` is selected ([#1559](https://github.com/sveltejs/cli/pull/1559))
+
+- fix(sv): exit with a diagnostic when a prompt hits a non-interactive stdin ([#1558](https://github.com/sveltejs/cli/pull/1558))
+- Updated dependencies [[`6ee8d84`](https://github.com/sveltejs/cli/commit/6ee8d841cf9157a8cb90047658326d4fd49d9ae9), [`667b37d`](https://github.com/sveltejs/cli/commit/667b37d42611bccde93f6109df593cec672906cb), [`ed07fa9`](https://github.com/sveltejs/cli/commit/ed07fa9a8f0a763473b983d709114663f65914bc), [`8d43f30`](https://github.com/sveltejs/cli/commit/8d43f3096e147c26e7a040dace0a5f6862a8f148)]:
+  - @sveltejs/sv-utils@1.3.0
+
 ## 1.10.0
 
 ### Minor Changes

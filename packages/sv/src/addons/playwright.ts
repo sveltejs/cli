@@ -20,7 +20,20 @@ const addon: Addon<AddonOptions<PlaywrightOptions>, 'playwright'> = defineAddon(
 	shortDescription: 'browser testing',
 	homepage: 'https://playwright.dev',
 	options,
-	run: ({ sv, options, language, file, isKit, directory, cwd, dependencyVersion }) => {
+	run: ({
+		sv,
+		options,
+		language,
+		file,
+		isKit,
+		directory,
+		cwd,
+		dependencyVersion,
+		packageManager
+	}) => {
+		const runScript = (script: string, args: string[] = []) =>
+			resolveCommandArray(packageManager, 'run', [script, ...args]).join(' ');
+
 		sv.devDependency('@playwright/test', '^1.65.1');
 
 		sv.file(
@@ -28,7 +41,7 @@ const addon: Addon<AddonOptions<PlaywrightOptions>, 'playwright'> = defineAddon(
 			transforms.json(({ data, json }) => {
 				json.packageScriptsUpsert(data, 'test:e2e', 'playwright test');
 				json.packageScriptsUpsert(data, 'test:e2e', 'playwright install', { mode: 'prepend' });
-				json.packageScriptsUpsert(data, 'test', 'npm run test:e2e');
+				json.packageScriptsUpsert(data, 'test', runScript('test:e2e'));
 			})
 		);
 
@@ -85,7 +98,7 @@ const addon: Addon<AddonOptions<PlaywrightOptions>, 'playwright'> = defineAddon(
 
 				const config = {
 					webServer: {
-						command: 'npm run build && npm run preview',
+						command: `${runScript('build')} && ${runScript('preview')}`,
 						port: 4173
 					},
 					testMatch: '**/*.e2e.{ts,js}'

@@ -15,7 +15,8 @@ const { test, testCases } = setupTest(
 			{ type: 'static', options: { [addonId]: { adapter: 'static' } } }
 		],
 		filter: (addonTestCase) => addonTestCase.variant.includes('kit'),
-		browser: false
+		browser: false,
+		install: false
 	}
 );
 

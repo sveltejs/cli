@@ -3,9 +3,7 @@
 		"svelte": {
 			"type": "stdio",
 			"command": "pnpm",
-			"env": {
-				
-			},
+			"env": {},
 			"args": [
 				"dlx",
 				"@sveltejs/mcp"

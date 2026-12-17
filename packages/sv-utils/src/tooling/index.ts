@@ -1,6 +1,5 @@
 import { print as esrapPrint } from 'esrap';
 import ts from 'esrap/languages/ts';
-import * as fleece from 'silver-fleece';
 import * as toml from 'smol-toml';
 import {
 	type AST as SvelteAst,
@@ -10,7 +9,9 @@ import {
 } from 'svelte/compiler';
 import * as yaml from 'yaml';
 import * as Walker from 'zimmerframe';
+import { guessIndentString } from './indent.ts';
 import type { BaseNode, TsEstree } from './js/ts-estree.ts';
+import { parseJsonc, patchJsonc } from './jsonc.ts';
 import { ensureScript } from './svelte/index.ts';
 
 export type {
@@ -66,7 +67,18 @@ export function serializeScript(
 			indent: guessIndentString(previousContent)
 		}
 	);
-	return code.replaceAll(SCRIPT_CLOSE_SAFE, SCRIPT_CLOSE);
+	return preserve_eof_newline(code.replaceAll(SCRIPT_CLOSE_SAFE, SCRIPT_CLOSE), previousContent);
+}
+
+/**
+ * Preserve ending newline when the caller passed the original content.
+ *
+ * esrap only emits the text of printed nodes, so a round-trip through `parse(...).generateCode()` would drop the source's final newline.
+ */
+function preserve_eof_newline(code: string, source?: string): string {
+	if (!source?.endsWith('\n')) return code;
+	if (code.endsWith('\n')) return code;
+	return code + '\n';
 }
 
 export function parseCss(content: string): SvelteAst.CSS.StyleSheetBase {
@@ -112,6 +124,9 @@ export function stripAst<T>(node: T, propsToRemove: string[]): T {
 			continue;
 		}
 
+		// Unlike Literal.raw, TemplateElement.value.raw is required by ESTree.
+		if (key === 'value' && 'type' in node && node.type === 'TemplateElement') continue;
+
 		const child = node[key];
 		if (child && typeof child === 'object') {
 			if (Array.isArray(child)) {
@@ -126,61 +141,14 @@ export function stripAst<T>(node: T, propsToRemove: string[]): T {
 }
 
 export function parseJson(content: string): any {
-	// some of the files we need to process contain comments. The default
-	// node JSON.parse fails parsing those comments.
-	// use https://github.com/Rich-Harris/golden-fleece#fleecepatchstr-value instead
-
-	return fleece.evaluate(content);
+	return parseJsonc(content);
 }
 
 export function serializeJson(originalInput: string, data: unknown): string {
-	// some of the files we need to process contain comments. The default
-	// node JSON.parse fails parsing those comments.
-	const indentString = guessIndentString(originalInput);
-	let spaces: number | undefined;
-
-	// if indentString contains whitespaces, count them
-	if (indentString && indentString.includes(' ')) spaces = (indentString.match(/ /g) || []).length;
-
-	return fleece.stringify(data, { spaces });
+	return patchJsonc(originalInput, data);
 }
 
-// Sourced from `golden-fleece`
-// https://github.com/Rich-Harris/golden-fleece/blob/f2446f331640f325e13609ed99b74b6a45e755c2/src/patch.ts#L302
-export function guessIndentString(str: string | undefined): string {
-	if (!str) return '\t';
-
-	const lines = str.split('\n');
-
-	let tabs = 0;
-	let spaces = 0;
-	let minSpaces = 8;
-
-	lines.forEach((line) => {
-		const match = /^(?: +|\t+)/.exec(line);
-		if (!match) return;
-
-		const whitespace = match[0];
-		if (whitespace.length === line.length) return;
-
-		if (whitespace[0] === '\t') {
-			tabs += 1;
-		} else {
-			spaces += 1;
-			if (whitespace.length > 1 && whitespace.length < minSpaces) {
-				minSpaces = whitespace.length;
-			}
-		}
-	});
-
-	if (spaces > tabs) {
-		let result = '';
-		while (minSpaces--) result += ' ';
-		return result;
-	} else {
-		return '\t';
-	}
-}
+export { guessIndentString };
 
 export function guessQuoteStyle(ast: TsEstree.Node): 'single' | 'double' | undefined {
 	let singleCount = 0;
@@ -272,9 +240,8 @@ export function parseSvelte(content: string): SvelteAst.Root {
 }
 
 export function serializeSvelte(ast: SvelteAst.SvelteNode, previousContent?: string): string {
-	return sveltePrint(ast, {
-		indent: guessIndentString(previousContent)
-	}).code;
+	const { code } = sveltePrint(ast, { indent: guessIndentString(previousContent) });
+	return preserve_eof_newline(code, previousContent);
 }
 
 export function parseToml(content: string): toml.TomlTable {

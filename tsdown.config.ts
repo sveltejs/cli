@@ -232,7 +232,6 @@ export default defineConfig([
 				'esrap',
 				'locate-character',
 				'package-manager-detector',
-				'silver-fleece',
 				'smol-toml',
 				'svelte',
 				'verkit',
