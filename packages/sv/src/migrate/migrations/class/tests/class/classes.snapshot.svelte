@@ -20,6 +20,10 @@
 <div class={["a&b it's", { active }]}></div>
 <div class={[`size-${(size) ?? ''} \`test\` \${x}`, { active }]}></div>
 <div class={[`${(classes) ?? ''}`, { active }]}></div>
+<button {...props} class={[classes, { active }]}>Save</button>
+<div {...props} class={[['card', classes], { active }]}></div>
+<div {...props} class={['false', { active }]}></div>
+<div {...props} class={[`size-${(size) ?? ''}`, { active }]}></div>
 <div class={[['card', classes], { active }]}></div>
 <div class={[{ card: enabled }, { active }]}></div>
 <div class={{ active: /* keep */ (active && enabled), ok: enabled }}></div>

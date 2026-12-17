@@ -64,7 +64,8 @@ export function migrateClassDirectives(content: string): {
 		});
 
 		const object = `{ ${properties.join(', ')} }`;
-		const base = existing && classValue(content, existing.value);
+		const hasSpread = attributes.some((attr) => attr.type === 'SpreadAttribute');
+		const base = existing && classValue(content, existing.value, hasSpread);
 		const value = base ? `[${base}, ${object}]` : object;
 		const target = existing ?? directives[0];
 		edits.push({ start: target.start, end: target.end, text: `class={${value}}` });
@@ -103,8 +104,17 @@ function expression(content: string, node: SvelteAst.ExpressionTag | SvelteAst.C
 	return node.expression.type === 'SequenceExpression' ? `(${value})` : value;
 }
 
-function classValue(content: string, value: SvelteAst.Attribute['value']) {
+function classValue(content: string, value: SvelteAst.Attribute['value'], hasSpread: boolean) {
 	if (value === true) return "'true'";
+	// With a spread, Svelte passes a lone quoted expression to clsx without stringifying it.
+	if (
+		hasSpread &&
+		Array.isArray(value) &&
+		value.length === 1 &&
+		value[0].type === 'ExpressionTag'
+	) {
+		value = value[0];
+	}
 	if (!Array.isArray(value)) {
 		// At the top level Svelte stringifies booleans and zero, but clsx drops them in arrays.
 		const node = value.expression;
