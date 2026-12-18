@@ -1,5 +1,11 @@
 # sv
 
+## 1.11.1
+
+### Patch Changes
+
+- fix: rename `arg0` parameter to `event` ([#1595](https://github.com/sveltejs/cli/pull/1595))
+
 ## 1.11.0
 
 ### Minor Changes
