@@ -1,0 +1,12 @@
+{
+	"prSummary": {
+		"pkg": "sv",
+		"docs": true,
+		"command": "create",
+		"packages": {
+			"sv": "sv",
+			"sv-utils": "@sveltejs/sv-utils",
+			"migrate": "svelte-migrate"
+		}
+	}
+}

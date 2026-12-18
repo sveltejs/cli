@@ -1,0 +1,14 @@
+{
+	"scripts": {
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --tsgo",
+		"check:watch": "svelte-kit sync && svelte-check --tsgo-experimental-api --tsconfig ./tsconfig.json --watch"
+	},
+	"devDependencies": {
+		"@sveltejs/kit": "^3.0.0",
+		"@typescript/native-preview": "^7.0.0-dev.20260707.2",
+		"svelte": "^5.57.0",
+		"svelte-check": "^4.7.5",
+		"typescript": "^6.0.3",
+		"vite": "^8.4.0"
+	}
+}
