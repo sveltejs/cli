@@ -1461,38 +1461,45 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				'package.json': JSON.stringify({
 					workspaces: {
 						packages: ['apps/*'],
-						catalog: { svelte: '^5.57.0', 'svelte-check': 'beta.1' }
+						catalog: { svelte: '^5.57.0', 'svelte-check': 'beta.1' },
+						catalogs: { default: { typescript: '^6.0.0' } }
 					},
-					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:' }
+					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:' },
+					devDependencies: { typescript: 'catalog:' }
 				})
 			},
 			async (cwd) => {
 				const tasks = await collectTasks(cwd);
 				await runTasks(cwd, tasks);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toMatchObject({
-					workspaces: { catalog: { svelte: '^5.60.0', 'svelte-check': 'beta.1' } },
+					workspaces: {
+						catalog: { svelte: '^5.60.0', 'svelte-check': 'beta.1' },
+						catalogs: { default: { typescript: '^7.1.0' } }
+					},
 					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:' },
-					devDependencies: { typescript: '^7.1.0' }
+					devDependencies: { typescript: 'catalog:', '@sveltejs/ts-content-mapper': '^0.2.0' }
 				});
 			}
 		)
 	);
 
 	test(
-		'overrides outdated inherited catalog dependencies only in the app',
+		'overrides inherited TypeScript locally without adding inherited optional packages',
 		withTempProject(
 			{
-				'package.json': JSON.stringify({ devDependencies: { typescript: 'catalog:' } }),
-				'pnpm-workspace.yaml': 'packages: [app]\ncatalog:\n  typescript: ^6.0.0\n',
+				'package.json': JSON.stringify({
+					devDependencies: { typescript: 'catalog:', '@sveltejs/kit': 'catalog:' }
+				}),
+				'pnpm-workspace.yaml':
+					"packages: [app]\ncatalog:\n  typescript: ^6.0.0\n  '@sveltejs/kit': ^2.0.0\n",
 				'app/package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } })
 			},
 			async (root) => {
 				const cwd = path.join(root, 'app');
 				expect([...(await runTasks(cwd, [packageJsonTask]))]).toEqual(['package.json']);
-				expect(
-					JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8')).devDependencies
-						.typescript
-				).toBe('^7.1.0');
+				const { devDependencies } = loadPackageJson(cwd).data;
+				expect(devDependencies?.typescript).toBe('^7.1.0');
+				expect(devDependencies?.['@sveltejs/kit']).toBeUndefined();
 			}
 		)
 	);
@@ -1547,6 +1554,28 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 			})
 		).toThrow('svelte');
 	});
+
+	test(
+		'checks upper-bound-only ranges whose minimum major is zero',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					devDependencies: { svelte: '<4.0.0', '@sveltejs/kit': '<3' }
+				})
+			},
+			async (cwd) => {
+				const required: string[] = [];
+				const { dependencyVersion } = await createWorkspace({ cwd });
+				await typescript7Migration.setup({
+					cwd,
+					pkg: loadPackageJson(cwd).data,
+					dependencyVersion,
+					requires: (id) => required.push(id)
+				});
+				expect(required).toEqual(['svelte-5', 'sveltekit-3']);
+			}
+		)
+	);
 
 	test('requires svelte-5 when svelte is below version 5', () => {
 		const required: string[] = [];

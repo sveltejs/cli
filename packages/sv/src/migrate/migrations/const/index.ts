@@ -15,7 +15,7 @@ export default defineMigration({
 			);
 
 		const { major } = coerceVersion(dependencyVersion('svelte')!);
-		if (major && major < 5) {
+		if (major !== undefined && major < 5) {
 			requires('svelte-5');
 		}
 	},

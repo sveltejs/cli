@@ -15,20 +15,10 @@ export type Catalog = {
 	generateCode(): string;
 };
 
-/** Keep the root Bun manifest and ordinary package edits on the same JSON document. */
-export function readCatalog(
-	cwd: string,
+export function catalogConfig(
 	root: string,
-	packageManager: AgentName,
-	manifest?: ReturnType<typeof parse.json>
-): Catalog {
-	const rootManifest =
-		cwd === root && manifest
-			? manifest
-			: fs.existsSync(path.join(root, 'package.json'))
-				? parse.json(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
-				: undefined;
-	const data = rootManifest?.data;
+	data: Record<string, any> | undefined
+): { files: Map<string, string>; declared: string | undefined } {
 	const files = new Map<string, string>();
 	if (fs.existsSync(path.join(root, 'pnpm-workspace.yaml')))
 		files.set('pnpm', 'pnpm-workspace.yaml');
@@ -43,6 +33,23 @@ export function readCatalog(
 		typeof data?.packageManager === 'string'
 			? data.packageManager.split('@')[0]
 			: data?.devEngines?.packageManager?.name;
+	return { files, declared };
+}
+
+/** Keep the root Bun manifest and ordinary package edits on the same JSON document. */
+export function readCatalog(
+	cwd: string,
+	root: string,
+	packageManager: AgentName,
+	manifest?: ReturnType<typeof parse.json>
+): Catalog {
+	const rootManifest =
+		cwd === root && manifest
+			? manifest
+			: fs.existsSync(path.join(root, 'package.json'))
+				? parse.json(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+				: undefined;
+	const { files, declared } = catalogConfig(root, rootManifest?.data);
 	const filename =
 		files.get(declared ?? packageManager) ??
 		(!declared && files.size === 1 ? [...files.values()][0] : undefined);
@@ -69,21 +76,23 @@ export function readCatalog(
 }
 
 function jsonCatalog({ data, source, generateCode }: ReturnType<typeof parse.json>) {
+	const config = data.workspaces?.catalog || data.workspaces?.catalogs ? data.workspaces : data;
 	return {
 		source,
 		generateCode,
 		lookup(name: string, pkg: string): Entry | undefined {
-			for (const config of [data.workspaces, data]) {
-				const map = (name === 'default' && config?.catalog) || config?.catalogs?.[name];
-				if (!map) continue;
-				if (typeof map[pkg] !== 'string') return;
-				return {
-					range: map[pkg],
-					set(version) {
-						map[pkg] = version;
-					}
-				};
-			}
+			// Bun can split the default catalog between these two maps.
+			const map =
+				name === 'default' && config.catalog?.[pkg] !== undefined
+					? config.catalog
+					: config.catalogs?.[name];
+			if (typeof map?.[pkg] !== 'string') return;
+			return {
+				range: map[pkg],
+				set(version) {
+					map[pkg] = version;
+				}
+			};
 		}
 	};
 }

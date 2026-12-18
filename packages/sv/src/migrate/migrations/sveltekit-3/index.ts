@@ -29,7 +29,7 @@ export default defineMigration({
 			);
 
 		const kitVersion = coerceVersion(dependencyVersion(kitPackageName)!);
-		if (kitVersion.major && kitVersion.major < 2) {
+		if (kitVersion.major !== undefined && kitVersion.major < 2) {
 			requires('sveltekit-2');
 		}
 	},
