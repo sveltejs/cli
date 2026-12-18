@@ -64,13 +64,16 @@ export function addMigrationTask(
 }
 
 /**
- * Returns a standalone `// @migration-task` line comment for files that are generated from strings
- * (rather than through an AST), and bumps the running total so the post-migration summary can
- * report it. Prefer `addMigrationTask` whenever an AST is available.
+ * Returns a standalone `@migration-task` comment for source edits that don't go through an AST
+ * printer, and bumps the running total so the post-migration summary can report it.
  */
-export function createMigrationTaskComment(message: string): string {
+export function createMigrationTaskComment(
+	message: string,
+	syntax: 'js' | 'svelte' = 'js'
+): string {
 	migrationTaskCount++;
-	return `// ${MIGRATION_TASK_MARKER} ${message}`;
+	const text = `${MIGRATION_TASK_MARKER} ${message}`;
+	return syntax === 'svelte' ? `<!-- ${text} -->` : `// ${text}`;
 }
 
 function addSvelteComment(
