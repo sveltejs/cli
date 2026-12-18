@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isVersionUnsupportedBelow, loadFile, minVersion, parse } from '@sveltejs/sv-utils';
+import * as walk from 'empathic/walk';
 import { findWorkspaceRoot } from '../core/workspace.ts';
 import type { MigrationCollectOptions, Task } from './index.ts';
 
@@ -15,19 +16,33 @@ type Scalar = {
 };
 type CatalogMap = {
 	anchor?: string;
+	get(key: string): unknown;
 	get(key: string, keepScalar: true): Scalar | undefined;
 };
-type Catalogs = {
-	anchor?: string;
+type Catalogs = CatalogMap & {
 	items: Array<{ key: Scalar; value: CatalogMap }>;
 };
 
-function readCatalog(cwd: string) {
+type Catalog = {
+	file: string;
+	source: string;
+	generateCode(): string;
+	lookup(name: string, key: string): { range: string; set(value: string): void } | undefined;
+};
+
+function readCatalogs(cwd: string): Catalog[] {
 	const root = findWorkspaceRoot(path.resolve(cwd));
 	const manifest = parse.json(loadFile(root, 'package.json'));
 	const pkg = manifest.data;
 	const exists = (name: string) => fs.existsSync(path.join(root, name));
 	const declared = pkg.packageManager?.split('@')[0] ?? pkg.devEngines?.packageManager?.name;
+	// Yarn merges catalog entries from the project root down to the current directory.
+	// Look up each dependency nearest-first so each edit targets its defining file.
+	const yarnDirs = walk
+		.up(path.resolve(cwd), { last: root })
+		.filter((dir) => fs.existsSync(path.join(dir, '.yarnrc.yml')));
+	// Bun only reads top-level catalogs if none are defined under workspaces.
+	const bun = pkg.workspaces?.catalog || pkg.workspaces?.catalogs ? pkg.workspaces : pkg;
 	const candidates = [
 		{ name: 'pnpm', file: 'pnpm-workspace.yaml', lock: exists('pnpm-lock.yaml') },
 		{ name: 'yarn', file: '.yarnrc.yml', lock: exists('yarn.lock') },
@@ -38,8 +53,8 @@ function readCatalog(cwd: string) {
 	const active = candidates.filter(({ name, file, lock }) => {
 		if (declared) return name === declared;
 		if (hasLock) return lock;
-		if (name === 'bun')
-			return pkg.catalog || pkg.catalogs || pkg.workspaces?.catalog || pkg.workspaces?.catalogs;
+		if (name === 'yarn') return yarnDirs.length > 0;
+		if (name === 'bun') return bun.catalog || bun.catalogs;
 		return exists(file);
 	});
 	if (active.length > 1)
@@ -47,22 +62,27 @@ function readCatalog(cwd: string) {
 			`Multiple dependency catalogs found in ${root}. Set packageManager in package.json.`
 		);
 	const filename = active[0]?.file;
+	if (filename === '.yarnrc.yml' && yarnDirs.length) {
+		return yarnDirs.map((dir) =>
+			readYamlCatalog(path.relative(cwd, path.join(dir, filename)), loadFile(dir, filename), true)
+		);
+	}
 	if (!filename || !exists(filename)) throw new Error(`No dependency catalog found in ${root}`);
 	const file = path.relative(cwd, path.join(root, filename));
 	if (filename !== 'package.json') {
-		return readYamlCatalog(file, loadFile(root, filename), filename === '.yarnrc.yml');
+		return [readYamlCatalog(file, loadFile(root, filename), false)];
 	}
 
-	return {
-		file,
-		source: manifest.source,
-		generateCode: manifest.generateCode,
-		lookup(name: string, key: string) {
-			// Bun permits different packages in `catalog` and `catalogs.default`.
-			for (const config of [pkg.workspaces, pkg]) {
-				const direct = !name || name === 'default' ? config?.catalog : undefined;
-				const map = direct?.[key] !== undefined ? direct : config?.catalogs?.[name || 'default'];
-				if (typeof map?.[key] !== 'string') continue;
+	return [
+		{
+			file,
+			source: manifest.source,
+			generateCode: manifest.generateCode,
+			lookup(name: string, key: string) {
+				// Bun permits different packages in `catalog` and `catalogs.default`.
+				const direct = !name || name === 'default' ? bun.catalog : undefined;
+				const map = direct?.[key] !== undefined ? direct : bun.catalogs?.[name || 'default'];
+				if (typeof map?.[key] !== 'string') return;
 				return {
 					range: map[key] as string,
 					set(value: string) {
@@ -71,10 +91,10 @@ function readCatalog(cwd: string) {
 				};
 			}
 		}
-	};
+	];
 }
 
-function readYamlCatalog(file: string, source: string, yarn: boolean) {
+function readYamlCatalog(file: string, source: string, yarn: boolean): Catalog {
 	const { data } = parse.yaml(source);
 	const { errors } = data as typeof data & { errors: Error[] };
 	const edits: Array<{ start: number; end: number; text: string }> = [];
@@ -101,11 +121,30 @@ function readYamlCatalog(file: string, source: string, yarn: boolean) {
 					({ key }) => (yarn ? key.source : String(key.value)) === (name || 'default')
 				)?.value;
 			}
-			const scalar = map?.get?.(key, true);
+			// Don't fall through to an outer catalog for an unsupported local alias.
+			if ((catalogs && !catalogs.items) || (map && !map.get)) {
+				throw new Error(`Cannot resolve the catalog for ${key} in ${file}.`);
+			}
+			const scalar = map?.get(key, true);
+			if (yarn) {
+				// Custom merge rules can hide inherited entries or wrap them in `value`.
+				for (const node of [data, catalogs, map]) {
+					const rule = node?.get('onConflict');
+					if (
+						rule === 'hardReset' ||
+						(rule === 'reset' && !scalar) ||
+						(typeof rule === 'string' && node?.get('value') !== undefined)
+					) {
+						throw new Error(
+							`Cannot safely resolve ${key} with Yarn's onConflict setting in ${file}.`
+						);
+					}
+				}
+			}
 			if (!scalar) return;
 			// Yarn reads plain scalars as strings: 5.10 must not become 5.1.
 			const range = yarn && scalar.type === 'PLAIN' ? scalar.source : scalar.value;
-			if (typeof range !== 'string') return;
+			if (typeof range !== 'string') throw new Error(`Cannot resolve ${key} in ${file}.`);
 			return {
 				range,
 				set(value: string) {
@@ -132,27 +171,31 @@ function readYamlCatalog(file: string, source: string, yarn: boolean) {
 	};
 }
 
-type Catalog = ReturnType<typeof readCatalog>;
-
-function getEntry(catalog: Catalog, pkg: string, reference: string) {
-	const entry = catalog.lookup(reference.slice('catalog:'.length), pkg);
-	if (!entry) throw new Error(`Cannot resolve ${pkg} (${reference}) in ${catalog.file}.`);
-	const specifier = entry.range.replace(/^npm:/, '');
-	let version: string | undefined;
-	try {
-		version = minVersion(specifier);
-	} catch {
-		// Don't let semver coercion mistake digits in a dist-tag (e.g. beta.1) for a version.
+function getEntry(catalogs: Catalog[], pkg: string, reference: string) {
+	const name = reference.slice('catalog:'.length);
+	for (const catalog of catalogs) {
+		const entry = catalog.lookup(name, pkg);
+		if (!entry) continue;
+		const specifier = entry.range.replace(/^npm:/, '');
+		let version: string | undefined;
+		try {
+			version = minVersion(specifier);
+		} catch {
+			// Don't let semver coercion mistake digits in a dist-tag (e.g. beta.1) for a version.
+		}
+		return { catalog, ...entry, specifier, version };
 	}
-	return { ...entry, specifier, version };
+	throw new Error(
+		`Cannot resolve ${pkg} (${reference}) in ${catalogs.map(({ file }) => file).join(', ')}.`
+	);
 }
 
 export function createCatalogResolver(cwd: string) {
-	let catalog: Catalog | undefined;
+	let catalogs: Catalog[] | undefined;
 	return (pkg: string, version: string | undefined) => {
 		if (!version?.startsWith('catalog:')) return version;
-		catalog ??= readCatalog(cwd);
-		const entry = getEntry(catalog, pkg, version);
+		catalogs ??= readCatalogs(cwd);
+		const entry = getEntry(catalogs, pkg, version);
 		// Keep unknown versions present but non-numeric. Kit recognises `next` explicitly.
 		return entry.version ?? (entry.specifier === 'next' ? 'next' : 'catalog:');
 	};
@@ -166,25 +209,17 @@ export function withCatalogUpdates(
 	minimumVersions: Record<string, string>
 ): Task {
 	if (listing) return task;
-	const changes: string[] = [];
-	let catalog: Catalog | undefined;
+	const updates = new Map<Catalog, string[]>();
+	let catalogs: Catalog[] | undefined;
 	for (const [pkg, target] of Object.entries(minimumVersions)) {
 		const reference = dependencies[pkg];
 		if (!reference?.startsWith('catalog:')) continue;
-		catalog ??= readCatalog(cwd);
-		const { set, range, version } = getEntry(catalog, pkg, reference);
+		catalogs ??= readCatalogs(cwd);
+		const { catalog, set, range, version } = getEntry(catalogs, pkg, reference);
 		if (!version || !isVersionUnsupportedBelow(version, target)) continue;
-		if (files && !path.matchesGlob(catalog.file, files)) {
-			// Let the engine report the skipped file without preparing a write.
-			const { file } = catalog;
-			return {
-				...task,
-				run(options) {
-					options.sv.file(file, (content) => content);
-					return task.run(options);
-				}
-			};
-		}
+		const changes = updates.get(catalog) ?? [];
+		updates.set(catalog, changes);
+		if (files && !path.matchesGlob(catalog.file, files)) continue;
 		if (range.startsWith('workspace:')) {
 			throw new Error(
 				`Update the linked workspace package ${pkg} and its range in ${catalog.file} manually before migrating.`
@@ -194,18 +229,23 @@ export function withCatalogUpdates(
 		changes.push(`${pkg} (${reference}): ${range} → ${next}`);
 		set(next);
 	}
-	if (!catalog || !changes.length) return task;
+	if (!updates.size) return task;
 
-	const { file, source, generateCode } = catalog;
 	return {
 		...task,
-		catalogUpdate: { file, changes },
+		catalogUpdates: Array.from(updates, ([{ file }, changes]) => ({ file, changes })).filter(
+			({ changes }) => changes.length
+		),
 		run(options) {
-			options.sv.file(file, (content) => {
-				if (content !== source)
-					throw new Error(`${file} changed during migration. Please rerun the migration.`);
-				return generateCode();
-			});
+			for (const [{ file, source, generateCode }, changes] of updates) {
+				options.sv.file(file, (content) => {
+					// Let the engine report excluded files without preparing a write.
+					if (!changes.length) return content;
+					if (content !== source)
+						throw new Error(`${file} changed during migration. Please rerun the migration.`);
+					return generateCode();
+				});
+			}
 			return task.run(options);
 		}
 	};

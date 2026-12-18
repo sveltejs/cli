@@ -32,7 +32,7 @@ export type TaskOptions = {
 };
 
 export type Task = {
-	catalogUpdate?: { file: string; changes: string[] };
+	catalogUpdates?: Array<{ file: string; changes: string[] }>;
 	id: string;
 	description: string;
 	run: (options: TaskRunOptions) => Promise<void> | void;

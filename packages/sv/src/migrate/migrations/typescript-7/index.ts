@@ -22,14 +22,14 @@ export default defineMigration({
 		const kit = resolve('@sveltejs/kit', dependencies['@sveltejs/kit']);
 		if (svelte) {
 			const svelteVersion = coerceVersion(svelte);
-			if (svelteVersion.major && svelteVersion.major < 5) {
+			if (svelteVersion.major !== undefined && svelteVersion.major < 5) {
 				requires('svelte-5');
 			}
 		}
 
 		if (kit) {
 			const kitVersion = coerceVersion(kit);
-			if (kitVersion.major && kitVersion.major < 3) {
+			if (kitVersion.major !== undefined && kitVersion.major < 3) {
 				requires('sveltekit-3');
 			}
 		}

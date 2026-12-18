@@ -285,7 +285,7 @@ async function determineTasks(
 		.join('\n- ');
 	p.note(`- ${recapMessage}`, 'Migration steps', { format: (line) => line });
 
-	const updates = tasksToRun.flatMap(({ catalogUpdate }) => catalogUpdate ?? []);
+	const updates = tasksToRun.flatMap(({ catalogUpdates }) => catalogUpdates ?? []);
 	if (updates.length) {
 		p.note(
 			updates.map(({ file, changes }) => `${file}\n${changes.join('\n')}`).join('\n'),

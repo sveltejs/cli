@@ -1449,6 +1449,68 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 	);
 
 	test(
+		'requires framework migrations for catalog ranges with a zero minimum',
+		withTempProject(
+			{ 'pnpm-workspace.yaml': `catalog:\n  svelte: '<5'\n  '@sveltejs/kit': '<3'\n` },
+			(cwd) => {
+				const required: string[] = [];
+				typescript7Migration.setup({
+					cwd,
+					pkg: {
+						name: 'app',
+						version: '1.0.0',
+						dependencies: { svelte: 'catalog:', '@sveltejs/kit': 'catalog:' }
+					},
+					requires: (id) => required.push(id)
+				});
+				expect(required).toEqual(['svelte-5', 'sveltekit-3']);
+			}
+		)
+	);
+
+	test(
+		'updates Yarn overrides in the nearest config and inherited entries at the root',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ workspaces: ['packages/*'] }),
+				'yarn.lock': '',
+				'.yarnrc.yml': 'catalog:\n  svelte: 5.54.0\n  typescript: ^6.0.0\n',
+				'packages/.yarnrc.yml': 'catalog:\n  onConflict: extend\n  svelte: 5.58.0\n',
+				'packages/app/package.json': JSON.stringify({
+					devDependencies: { svelte: 'catalog:', typescript: 'catalog:' }
+				})
+			},
+			async (root) => {
+				const cwd = path.join(root, 'packages/app');
+				const tasks = await collectTasks(cwd);
+				expect(tasks[0].catalogUpdates).toHaveLength(2);
+				await runTasks(cwd, tasks);
+				expect(fs.readFileSync(path.join(root, '.yarnrc.yml'), 'utf8')).toBe(
+					'catalog:\n  svelte: 5.54.0\n  typescript: ^7.1.0\n'
+				);
+				expect(fs.readFileSync(path.join(root, 'packages/.yarnrc.yml'), 'utf8')).toBe(
+					'catalog:\n  onConflict: extend\n  svelte: ^5.60.0\n'
+				);
+			}
+		)
+	);
+
+	test(
+		'does not fall back to a shared Yarn entry hidden by a local onConflict wrapper',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ workspaces: ['app'] }),
+				'.yarnrc.yml': 'catalog:\n  svelte: ^5.52.0\n',
+				'app/package.json': JSON.stringify({ dependencies: { svelte: 'catalog:' } }),
+				'app/.yarnrc.yml': 'catalog:\n  onConflict: reset\n  value:\n    svelte: ^4.0.0\n'
+			},
+			async (root) => {
+				await expect(collectTasks(path.join(root, 'app'))).rejects.toThrow('onConflict');
+			}
+		)
+	);
+
+	test(
 		'keeps the named Yarn default distinct and preserves registry protocols',
 		withTempProject(
 			{
@@ -1471,7 +1533,7 @@ catalogs:
 			},
 			async (cwd) => {
 				const tasks = await collectTasks(cwd);
-				expect(tasks[0].catalogUpdate?.changes).toContain(
+				expect(tasks[0].catalogUpdates?.[0].changes).toContain(
 					'svelte (catalog:default): 5.10 → ^5.60.0'
 				);
 				await runTasks(cwd, tasks);
@@ -1512,6 +1574,22 @@ catalogs:
 					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:', typescript: 'catalog:' },
 					devDependencies: { '@sveltejs/ts-content-mapper': '^0.2.0' }
 				});
+			}
+		)
+	);
+
+	test(
+		'does not edit a top-level Bun catalog shadowed by workspace catalogs',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					workspaces: { packages: ['apps/*'], catalog: { typescript: '^6.0.0' } },
+					catalog: { svelte: '^5.52.0' },
+					dependencies: { svelte: 'catalog:' }
+				})
+			},
+			async (cwd) => {
+				await expect(collectTasks(cwd)).rejects.toThrow('Cannot resolve svelte');
 			}
 		)
 	);
