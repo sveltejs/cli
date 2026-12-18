@@ -348,7 +348,7 @@ function annotateJsRouteFile(
 			getFirstParamTarget(load.node) &&
 			load.canAttachLeadingJsDoc
 		) {
-			const paramName = getFirstParamName(load.node, 'arg0');
+			const paramName = getFirstParamName(load.node, 'event');
 			addJsDocTag(
 				load,
 				comments,
