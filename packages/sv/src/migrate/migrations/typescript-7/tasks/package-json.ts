@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-	isRangeWithin,
 	isVersionUnsupportedBelow,
 	js,
+	loadPackageJson,
 	parse,
 	transforms,
 	Walker,
@@ -11,13 +11,12 @@ import {
 	type Package,
 	type SvelteAst
 } from '@sveltejs/sv-utils';
-import { createCatalogResolver } from '../../../catalogs.ts';
 import { defineMigrationTask } from '../../../index.ts';
 
 const CONTENT_MAPPER_PACKAGE = '@sveltejs/ts-content-mapper';
 const CONTENT_MAPPER_MIN_VERSION = '^0.2.0';
 const TYPESCRIPT_MIN_VERSION = '^7.1.0';
-const NATIVE_TS_PACKAGES = ['@typescript/native-preview', '@typescript/native'] as const;
+export const NATIVE_TS_PACKAGES = ['@typescript/native-preview', '@typescript/native'] as const;
 
 // Only bumped when already installed, never added.
 const OPTIONAL_MIN_VERSIONS = {
@@ -25,12 +24,6 @@ const OPTIONAL_MIN_VERSIONS = {
 	svelte: '^5.60.0',
 	'svelte-check': '^4.8.0'
 } as const;
-
-export const minimumVersions: Record<string, string> = {
-	[CONTENT_MAPPER_PACKAGE]: CONTENT_MAPPER_MIN_VERSION,
-	typescript: TYPESCRIPT_MIN_VERSION,
-	...OPTIONAL_MIN_VERSIONS
-};
 
 const SOURCE_FILE_GLOB = '**/*.{js,ts,mjs,mts,cjs,cts,jsx,tsx,svelte}';
 const SOURCE_FILE_EXCLUDES = [
@@ -44,108 +37,80 @@ const SOURCE_FILE_EXCLUDES = [
 	'**/*.actual.*'
 ];
 
-export default defineMigrationTask({
-	id: 'package-json',
-	description: 'Update package.json dependencies for TypeScript 7',
-	run: ({ sv, cwd, dependencyVersion: declaredVersion }) => {
-		sv.file(
-			'package.json',
-			transforms.json<Package>(({ content, data }) => {
-				if (!content) return false;
+// Keep the import scan local to this migration run. Only remove unused native packages
+// after the dependency updates have been finalized successfully.
+export function createPackageJsonTasks() {
+	let unusedNativePackages: string[] = [];
 
-				let changed = false;
-				const resolve = createCatalogResolver(cwd);
-				const dependencyVersion = (name: string) => resolve(name, declaredVersion(name));
+	const packageJson = defineMigrationTask({
+		id: 'package-json',
+		description: 'Update package.json dependencies for TypeScript 7',
+		run: ({ sv, cwd, dependencyVersion }) => {
+			const { data: pkg } = loadPackageJson(cwd);
+			const setDependency = (name: string, range: string) => {
+				if (pkg.dependencies?.[name]) sv.dependency(name, range);
+				else sv.devDependency(name, range);
+			};
 
-				const setDependency = (name: string, range: string) => {
-					const section = data.dependencies?.[name] ? 'dependencies' : 'devDependencies';
-					data[section] ??= {};
-					const declared = data[section][name];
-					// Catalog ranges are updated in the workspace, never inlined here.
-					if (declared?.startsWith('catalog:') || (declared && isRangeWithin(declared, range)))
-						return;
-					data[section][name] = range;
-					changed = true;
-				};
+			// tsconfig also needs to know about tsrs, even when TypeScript is already installed.
+			const tsrs = dependencyVersion('tsrs');
+			const typescript = dependencyVersion('typescript');
+			const mapper = dependencyVersion(CONTENT_MAPPER_PACKAGE);
+			if (!mapper || isVersionUnsupportedBelow(mapper, CONTENT_MAPPER_MIN_VERSION)) {
+				setDependency(CONTENT_MAPPER_PACKAGE, CONTENT_MAPPER_MIN_VERSION);
+			}
 
-				// `@sveltejs/ts-content-mapper` is always required for TypeScript 7.1+
-				const contentMapperVersion = dependencyVersion(CONTENT_MAPPER_PACKAGE);
-				if (
-					!contentMapperVersion ||
-					isVersionUnsupportedBelow(contentMapperVersion, CONTENT_MAPPER_MIN_VERSION)
-				) {
-					setDependency(CONTENT_MAPPER_PACKAGE, CONTENT_MAPPER_MIN_VERSION);
-				}
+			for (const [name, range] of Object.entries(OPTIONAL_MIN_VERSIONS)) {
+				if (!pkg.dependencies?.[name] && !pkg.devDependencies?.[name]) continue;
+				const current = dependencyVersion(name);
+				if (current && isVersionUnsupportedBelow(current, range)) setDependency(name, range);
+			}
 
-				// Remove `@typescript/native-preview` / `@typescript/native` if only in package.json (not imported in code),
-				// and drop obsolete `--tsgo` / `--tsgo-experimental-api` flags from `svelte-check` scripts.
-				let removedNativePackage = false;
-				for (const nativePkg of NATIVE_TS_PACKAGES) {
-					const hasNativePkgInPkg = Boolean(
-						data.devDependencies?.[nativePkg] || data.dependencies?.[nativePkg]
-					);
-					if (hasNativePkgInPkg && !isPackageImportedInProject(cwd, nativePkg)) {
-						if (data.devDependencies?.[nativePkg]) {
-							delete data.devDependencies[nativePkg];
-							changed = true;
-							removedNativePackage = true;
+			const nativePackages = NATIVE_TS_PACKAGES.filter(
+				(name) => pkg.devDependencies?.[name] || pkg.dependencies?.[name]
+			);
+			unusedNativePackages = findUnusedNativePackages(cwd, nativePackages);
+			const keepsNativeAlias =
+				nativePackages.includes('@typescript/native') &&
+				!unusedNativePackages.includes('@typescript/native');
+			if (
+				typescript
+					? isVersionUnsupportedBelow(typescript, TYPESCRIPT_MIN_VERSION)
+					: !tsrs && !keepsNativeAlias
+			) {
+				setDependency('typescript', TYPESCRIPT_MIN_VERSION);
+			}
+		}
+	});
+
+	const removeNative = defineMigrationTask({
+		id: 'remove-native',
+		description: 'Remove unused native TypeScript packages and obsolete svelte-check flags',
+		run: ({ sv }) => {
+			if (!unusedNativePackages.length) return;
+			sv.file(
+				'package.json',
+				transforms.json<Package>(({ data }) => {
+					for (const name of unusedNativePackages) {
+						delete data.devDependencies?.[name];
+						delete data.dependencies?.[name];
+					}
+					if (data.scripts) {
+						for (const [name, command] of Object.entries(data.scripts)) {
+							if (typeof command === 'string') {
+								data.scripts[name] = stripTsgoFlagsFromSvelteCheck(command);
+							}
 						}
-						if (data.dependencies?.[nativePkg]) {
-							delete data.dependencies[nativePkg];
-							changed = true;
-							removedNativePackage = true;
-						}
 					}
-				}
+				})
+			);
+		}
+	});
 
-				if (removedNativePackage && data.scripts) {
-					for (const [scriptName, scriptCommand] of Object.entries(data.scripts)) {
-						if (typeof scriptCommand !== 'string') continue;
-						const updated = stripTsgoFlagsFromSvelteCheck(scriptCommand);
-						if (updated !== scriptCommand) {
-							data.scripts[scriptName] = updated;
-							changed = true;
-						}
-					}
-				}
-
-				// Bump `typescript` to 7.1+, or install it when neither `tsrs` nor a kept `@typescript/native` is used
-				const hasKeptNativeAlias = Boolean(
-					data.devDependencies?.['@typescript/native'] || data.dependencies?.['@typescript/native']
-				);
-				const tsVersion = dependencyVersion('typescript');
-				if (tsVersion) {
-					if (isVersionUnsupportedBelow(tsVersion, TYPESCRIPT_MIN_VERSION)) {
-						setDependency('typescript', TYPESCRIPT_MIN_VERSION);
-					}
-				} else if (!dependencyVersion('tsrs') && !hasKeptNativeAlias) {
-					setDependency('typescript', TYPESCRIPT_MIN_VERSION);
-				}
-
-				// Bump Svelte, SvelteKit, and svelte-check when installed
-				for (const [name, minRange] of Object.entries(OPTIONAL_MIN_VERSIONS)) {
-					const current = dependencyVersion(name);
-					if (current && isVersionUnsupportedBelow(current, minRange)) {
-						setDependency(name, minRange);
-					}
-				}
-
-				if (!changed) return false;
-
-				if (data.dependencies) data.dependencies = alphabetizeRecord(data.dependencies);
-				if (data.devDependencies) data.devDependencies = alphabetizeRecord(data.devDependencies);
-			})
-		);
-	}
-});
-
-function alphabetizeRecord(obj: Record<string, string>): Record<string, string> {
-	const ordered: Record<string, string> = {};
-	for (const [key, value] of Object.entries(obj).sort(([a], [b]) => a.localeCompare(b))) {
-		ordered[key] = value;
-	}
-	return ordered;
+	return { packageJson, removeNative };
 }
+
+export default createPackageJsonTasks().packageJson;
 
 /**
  * Strips `--tsgo` and `--tsgo-experimental-api` flags from `svelte-check` invocations
@@ -176,7 +141,9 @@ export function stripTsgoFlagsFromSvelteCheck(command: string): string {
 	return changed ? parts.join('').trim() : command;
 }
 
-function isPackageImportedInProject(cwd: string, packageName: string): boolean {
+function findUnusedNativePackages(cwd: string, packages: string[]): string[] {
+	if (!packages.length) return [];
+	const unused = new Set(packages);
 	const files = fs.globSync(SOURCE_FILE_GLOB, {
 		cwd,
 		exclude: SOURCE_FILE_EXCLUDES
@@ -192,14 +159,15 @@ function isPackageImportedInProject(cwd: string, packageName: string): boolean {
 			continue;
 		}
 
-		if (!content.includes(packageName)) continue;
-
-		if (fileImportsPackage(content, relativeFile, packageName)) {
-			return true;
+		for (const name of unused) {
+			if (content.includes(name) && fileImportsPackage(content, relativeFile, name)) {
+				unused.delete(name);
+			}
 		}
+		if (!unused.size) break;
 	}
 
-	return false;
+	return [...unused];
 }
 
 function matchesPackageSpecifier(specifier: string, packageName: string): boolean {

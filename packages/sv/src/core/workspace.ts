@@ -3,6 +3,7 @@ import path from 'node:path';
 import { type AgentName, js, loadPackageJson, minVersion, svelteConfig } from '@sveltejs/sv-utils';
 import * as find from 'empathic/find';
 import * as walk from 'empathic/walk';
+import { catalogConfig, readCatalog, type Catalog } from './catalogs.ts';
 import { filePaths } from './common.ts';
 import type { OptionDefinition, OptionValues } from './options.ts';
 import { detectPackageManager } from './package-manager.ts';
@@ -13,7 +14,7 @@ export type Workspace = {
 	cwd: string;
 	/**
 	 * Returns the dependency version declared in the package.json.
-	 * This may differ from the installed version.
+	 * Resolves catalog references. This may differ from the installed version.
 	 * Includes both dependencies and devDependencies.
 	 * Also checks parent package.json files if called in a monorepo.
 	 * @param pkg the package to check for
@@ -77,11 +78,13 @@ export async function createWorkspace({
 	const viteConfigPath = path.join(resolvedCwd, filePaths.viteConfigTS);
 	const viteConfig = fs.existsSync(viteConfigPath) ? filePaths.viteConfigTS : filePaths.viteConfig;
 
+	const manager = packageManager ?? (await detectPackageManager(cwd));
 	let dependencies: Record<string, string> = {};
+	let workspaceRoot: string | undefined;
 	if (override?.dependencies) {
 		dependencies = override.dependencies;
 	} else {
-		const workspaceRoot = findWorkspaceRoot(resolvedCwd);
+		workspaceRoot = findWorkspaceRoot(resolvedCwd, manager);
 		for (const directory of walk.up(resolvedCwd, { last: workspaceRoot })) {
 			if (fs.existsSync(path.join(directory, filePaths.packageJson))) {
 				const { data: packageJson } = loadPackageJson(directory);
@@ -94,13 +97,27 @@ export async function createWorkspace({
 		}
 	}
 
-	// removes the version ranges (e.g. `^` is removed from: `^9.0.0`).
-	// non-semver values (e.g. `latest`, `workspace:*`, `git+...`) are left untouched.
-	for (const [key, value] of Object.entries(dependencies)) {
+	// Resolve on demand: an unrelated missing catalog entry must not prevent workspace setup.
+	let catalog: Catalog | undefined;
+	function dependencyVersion(pkg: string) {
+		const declared = dependencies[pkg];
+		if (!declared) return declared;
+		const reference = declared.startsWith('catalog:');
+		let range = declared;
+		if (reference) {
+			catalog ??= readCatalog(
+				resolvedCwd,
+				workspaceRoot ?? findWorkspaceRoot(resolvedCwd, manager),
+				manager
+			);
+			range = catalog.get(pkg, declared).range;
+		}
 		try {
-			dependencies[key] = minVersion(value);
+			return minVersion(range);
 		} catch {
-			// keep original value
+			// Keep non-semver specs present, but don't let version coercion interpret digits
+			// from a catalog tag (e.g. beta.1) as a version. Kit recognises `next` explicitly.
+			return reference && /\d/.test(range) ? 'catalog:' : range;
 		}
 	}
 
@@ -117,7 +134,7 @@ export async function createWorkspace({
 
 	return {
 		cwd: resolvedCwd,
-		packageManager: packageManager ?? (await detectPackageManager(cwd)),
+		packageManager: manager,
 		language: typescript ? 'ts' : 'js',
 		file: {
 			viteConfig,
@@ -146,27 +163,30 @@ export async function createWorkspace({
 		},
 		isKit,
 		directory,
-		dependencyVersion: (pkg) => dependencies[pkg]
+		dependencyVersion
 	};
 }
 
-export function findWorkspaceRoot(cwd: string): string {
+export function findWorkspaceRoot(cwd: string, packageManager?: AgentName): string {
+	let fallback: string | undefined;
 	for (const directory of walk.up(cwd)) {
 		if (fs.existsSync(path.join(directory, 'pnpm-workspace.yaml'))) return directory;
-		if (fs.existsSync(path.join(directory, filePaths.packageJson))) {
-			// in other package managers it's a workspaces key in the package.json
+		if (!fallback && fs.existsSync(path.join(directory, filePaths.packageJson))) {
 			const { data } = loadPackageJson(directory);
 			if (data.workspaces) {
-				return directory;
+				if (!packageManager) return directory;
+				// Detection already recognizes pnpm-workspace.yaml. Only pnpm should
+				// look past a nested workspaces field for an enclosing workspace.
+				const { declared } = catalogConfig(directory, data);
+				if ((declared ?? packageManager) !== 'pnpm') return directory;
+				fallback = directory;
 			}
 		}
 		const parent = path.dirname(directory);
 		// For test isolation: don't walk up past .test-output directories
 		if (directory.includes('.test-output') && !parent.includes('.test-output')) break;
 	}
-	// We didn't find a workspace root, so we return the original directory
-	// it's a standalone project
-	return cwd;
+	return fallback ?? cwd;
 }
 
 /**

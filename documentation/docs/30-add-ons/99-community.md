@@ -104,6 +104,8 @@ An add-on can run in several situations:
 - **The first `sv add`** applies it to an existing project, which may have its own dependencies, configuration, and customizations. Check what is there before changing it.
 - **A later `sv add`** may apply the same add-on again. Make changes safe to repeat, support an incremental update when appropriate, or stop with an explanation if you cannot safely proceed.
 
+`dependencyVersion` resolves `catalog:` and `catalog:name` references in pnpm, Yarn and Bun workspaces. Use `sv.dependency` and `sv.devDependency` to request version changes rather than replacing these references in `package.json`. The CLI asks before updating shared entries.
+
 Use `setup` and `unsupported(reason)` for project-wide requirements, such as requiring SvelteKit. In `run`, inspect existing files or use `dependencyVersion(packageName)` before queuing edits. If you find a configuration you cannot safely modify, call `cancel(reason)` **before** queuing changes:
 
 ```js

@@ -114,7 +114,9 @@ These options do not apply to legacy migrations. Legacy migrations do not suppor
 
 ### `--update-catalogs`
 
-Allow `typescript-7` to update shared catalog entries. For non-interactive use, pass both `--confirm` and `--update-catalogs` when catalog changes are needed.
+Allow migrations to update shared pnpm, Yarn or Bun catalog entries without prompting. `--confirm` alone does not authorize catalog changes. For non-interactive use, pass both `--confirm` and `--update-catalogs` when catalog changes are needed.
+
+By default, `sv migrate` shows the proposed catalog changes and asks for confirmation before writing them. Declining does not undo edits a task has already made to other files.
 
 ### `--files <glob>`
 

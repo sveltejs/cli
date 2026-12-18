@@ -35,6 +35,10 @@ Do not warn about downloads from community add-ons.
 > [!NOTE]
 > Svelte maintainers have not reviewed community add-ons for malicious code! Use at your discretion.
 
+### `--update-catalogs`
+
+Allow add-ons to update shared pnpm, Yarn or Bun catalog entries without prompting. By default, `sv add` shows the proposed changes and asks for confirmation before writing them. All workspace packages using those entries will get the new versions. Declining does not undo other files the add-on has already edited.
+
 ### `--install <package-manager>`
 
 Installs dependencies with a specified package manager:

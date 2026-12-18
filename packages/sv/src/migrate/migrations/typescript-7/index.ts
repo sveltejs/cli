@@ -1,14 +1,13 @@
 import { coerceVersion, color, loadPackageJson } from '@sveltejs/sv-utils';
-import { createCatalogResolver, withCatalogUpdates } from '../../catalogs.ts';
 import { defineMigration } from '../../index.ts';
 import addTypes from './tasks/add-types.ts';
-import packageJson, { minimumVersions } from './tasks/package-json.ts';
+import { createPackageJsonTasks, NATIVE_TS_PACKAGES } from './tasks/package-json.ts';
 import tsconfig from './tasks/tsconfig.ts';
 
 export default defineMigration({
 	id: 'typescript-7',
 	description: 'Migrate a Svelte/SvelteKit project to TypeScript 7.1 with content mappers',
-	setup: ({ cwd, pkg, requires }) => {
+	setup: ({ pkg, dependencyVersion, requires }) => {
 		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
 		if (!dependencies.svelte && !dependencies['@sveltejs/kit']) {
 			throw new Error(
@@ -17,19 +16,18 @@ export default defineMigration({
 			);
 		}
 
-		const resolve = createCatalogResolver(cwd);
-		const svelte = resolve('svelte', dependencies.svelte);
-		const kit = resolve('@sveltejs/kit', dependencies['@sveltejs/kit']);
+		const svelte = dependencies.svelte && dependencyVersion('svelte');
+		const kit = dependencies['@sveltejs/kit'] && dependencyVersion('@sveltejs/kit');
 		if (svelte) {
 			const svelteVersion = coerceVersion(svelte);
-			if (svelteVersion.major && svelteVersion.major < 5) {
+			if (svelteVersion.major !== undefined && svelteVersion.major < 5) {
 				requires('svelte-5');
 			}
 		}
 
 		if (kit) {
 			const kitVersion = coerceVersion(kit);
-			if (kitVersion.major && kitVersion.major < 3) {
+			if (kitVersion.major !== undefined && kitVersion.major < 3) {
 				requires('sveltekit-3');
 			}
 		}
@@ -37,9 +35,11 @@ export default defineMigration({
 	collect: ({ cwd, tasks }) => {
 		const { data: pkg } = loadPackageJson(cwd);
 		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
-		tasks.add(withCatalogUpdates(packageJson, cwd, dependencies, minimumVersions), {
-			prerequisite: true
-		});
+		const { packageJson, removeNative } = createPackageJsonTasks();
+		tasks.add(packageJson, { prerequisite: true });
+		if (NATIVE_TS_PACKAGES.some((name) => dependencies[name])) {
+			tasks.add(removeNative, { prerequisite: true });
+		}
 		tasks.add(tsconfig, { prerequisite: true });
 		if (dependencies['@sveltejs/kit']) {
 			tasks.add(addTypes, { prerequisite: true });

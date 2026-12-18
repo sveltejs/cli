@@ -22,9 +22,9 @@ export type FileEdit = (content: string) => string | false;
 export type FileEditMultiple = (content: string, path: string) => string | false;
 
 export type SvApi = {
-	/** Add a package to the dependencies. */
+	/** Add a dependency, updating its catalog entry if already catalog-managed. */
 	dependency: (pkg: string, version: string) => void;
-	/** Add a package to the dev dependencies. */
+	/** Add a dev dependency, updating its catalog entry if already catalog-managed. */
 	devDependency: (pkg: string, version: string) => void;
 	/** Execute a command in the workspace. */
 	execute: (args: string[], stdio: 'inherit' | 'pipe') => Promise<void>;

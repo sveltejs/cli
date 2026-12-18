@@ -19,7 +19,7 @@ export default defineMigration({
 	id: 'sveltekit-3',
 	changelog: 'https://svelte.dev/docs/kit/migrating-to-sveltekit-3',
 	description: 'A set of migrations for SvelteKit 3.0',
-	setup: ({ pkg, requires }) => {
+	setup: ({ pkg, requires, dependencyVersion }) => {
 		const kitPackageName = '@sveltejs/kit';
 
 		if (!pkg.devDependencies?.[kitPackageName])
@@ -28,8 +28,8 @@ export default defineMigration({
 					`Point to one with ${color.command('--cwd <path>')}, or see ${color.command('sv migrate --help')}.`
 			);
 
-		const kitVersion = coerceVersion(pkg.devDependencies[kitPackageName]);
-		if (kitVersion.major && kitVersion.major < 2) {
+		const kitVersion = coerceVersion(dependencyVersion(kitPackageName)!);
+		if (kitVersion.major !== undefined && kitVersion.major < 2) {
 			requires('sveltekit-2');
 		}
 	},
