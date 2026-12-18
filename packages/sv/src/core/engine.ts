@@ -180,7 +180,7 @@ export async function add<Addons extends AddonMap>({
 	addons,
 	cwd,
 	options,
-	packageManager = 'npm',
+	packageManager,
 	updateCatalogs = false
 }: InstallOptions<Addons>): Promise<AddResult> {
 	const workspace = await createWorkspace({ cwd, packageManager });

@@ -175,13 +175,10 @@ export function findWorkspaceRoot(cwd: string, packageManager?: AgentName): stri
 			const { data } = loadPackageJson(directory);
 			if (data.workspaces) {
 				if (!packageManager) return directory;
-				// pnpm ignores nested workspaces fields. Keep the nearest manifest as
-				// fallback if there is no enclosing pnpm-workspace.yaml.
-				const { files, declared } = catalogConfig(directory, data);
-				const manager = declared ?? packageManager;
-				if (manager !== 'pnpm' && !(manager === 'npm' && !declared && !files.size)) {
-					return directory;
-				}
+				// Detection already recognizes pnpm-workspace.yaml. Only pnpm should
+				// look past a nested workspaces field for an enclosing workspace.
+				const { declared } = catalogConfig(directory, data);
+				if ((declared ?? packageManager) !== 'pnpm') return directory;
 				fallback = directory;
 			}
 		}

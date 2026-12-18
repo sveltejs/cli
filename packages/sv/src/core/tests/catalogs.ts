@@ -119,6 +119,51 @@ it('compares workspace ranges without replacing local links with registry versio
 	expect(read(pnpm)).toBe(source);
 });
 
+it.each(['explicit', 'lockfile'])('respects a nested npm workspace (%s)', async (selection) => {
+	const { cwd } = project({
+		'package.json': JSON.stringify({ devDependencies: { '@sveltejs/kit': '^3.0.0' } }),
+		[pnpm]: 'packages: [packages/*]\n',
+		'app/package.json': JSON.stringify({
+			workspaces: ['plugins/*'],
+			devDependencies: { svelte: '5.54.0' }
+		}),
+		...(selection === 'lockfile' && { 'app/package-lock.json': '{"lockfileVersion":3}' })
+	});
+	const workspace = await createWorkspace({
+		cwd: path.join(cwd, 'app'),
+		packageManager: selection === 'explicit' ? 'npm' : undefined
+	});
+	expect(workspace.packageManager).toBe('npm');
+	expect(workspace.isKit).toBe(false);
+	expect(workspace.dependencyVersion('@sveltejs/kit')).toBeUndefined();
+	expect(workspace.dependencyVersion('svelte')).toBe('5.54.0');
+});
+
+it('detects a pnpm workspace for programmatic add without an explicit manager', async () => {
+	const { cwd, read } = project({
+		[pnpm]: 'packages: [app]\n' + yaml,
+		'app/package.json': JSON.stringify({
+			workspaces: ['plugins/*'],
+			dependencies: { svelte: 'catalog:' }
+		})
+	});
+	const example = defineAddon({
+		id: 'example',
+		options: defineAddonOptions().build(),
+		run: ({ dependencyVersion, sv }) => {
+			expect(dependencyVersion('svelte')).toBe('5.59.0');
+			sv.dependency('svelte', '^5.60.0');
+		}
+	});
+	await add({
+		cwd: path.join(cwd, 'app'),
+		addons: { example },
+		options: { example: {} },
+		updateCatalogs: true
+	});
+	expect(read(pnpm)).toContain('svelte: ^5.60.0');
+});
+
 it('finds the pnpm catalog above a member with its own workspaces field', async () => {
 	const { cwd, read } = project({
 		'package.json': JSON.stringify({
