@@ -1,5 +1,15 @@
 # sv
 
+## 1.11.0
+
+### Minor Changes
+
+- feat: add `typescript-7` migration to add explicit annotations to SvelteKit `.ts/.js` files ([#1532](https://github.com/sveltejs/cli/pull/1532))
+
+### Patch Changes
+
+- fix(migrate): preserve leading UTF-8 byte order marks without shifting component edits ([#1584](https://github.com/sveltejs/cli/pull/1584))
+
 ## 1.10.1
 
 ### Patch Changes
