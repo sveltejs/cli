@@ -35,7 +35,14 @@ import kit3 from '../migrate/migrations/sveltekit-3/index.ts';
 import typescript7 from '../migrate/migrations/typescript-7/index.ts';
 
 // TODO: support historic migrations from `svelte-migrate` by handing over to `svelte-migrate`
-const migrations = [kit3, appState, classDirectives, constTags, typescript7, ...legacyMigrations] as const;
+const migrations = [
+	kit3,
+	appState,
+	classDirectives,
+	constTags,
+	typescript7,
+	...legacyMigrations
+] as const;
 const MigrationScheme = v.optional(v.picklist(migrations.map((m) => m.id)));
 
 export function normalizeTasksOption(tasks: string[] | true | undefined) {
