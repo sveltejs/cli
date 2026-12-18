@@ -144,5 +144,7 @@ test('skips nested packages and warns once per package', async ({ onTestFinished
 	onTestFinished(() => warn.mockRestore());
 	await classDirectives.run({ ...workspace, sv });
 	expect(finalize().modifiedFiles.size).toBe(0);
-	expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/--cwd .*legacy/));
+	expect(warn).toHaveBeenCalledExactlyOnceWith(
+		`Skipped nested package ${child}. Run the migration separately in that directory.`
+	);
 });

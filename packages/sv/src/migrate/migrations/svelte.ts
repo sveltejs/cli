@@ -74,7 +74,7 @@ export function migrateSvelteFiles(
 	);
 
 	for (const dir of skipped) {
-		log.warn(`Skipped nested package ${dir}. Run the migration separately with --cwd "${dir}".`);
+		log.warn(`Skipped nested package ${dir}. Run the migration separately in that directory.`);
 	}
 	if (!migrated) return;
 
