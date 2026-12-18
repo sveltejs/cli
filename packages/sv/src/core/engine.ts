@@ -51,30 +51,50 @@ async function updatePackages(
 	const data: Package = manifest.data;
 	let changed = false;
 	let catalog: Catalog | undefined;
-	const updates = new Map<string, { range: string; version: string }>();
+	const updates = new Map<string, { entry: ReturnType<Catalog['get']>; version: string }>();
 
 	for (const { dev, pkg, version } of dependencies) {
-		const requested = dev ? 'devDependencies' : 'dependencies';
-		const other = dev ? 'dependencies' : 'devDependencies';
-		// Keep local catalog references in their original section. Inherited references
-		// are deliberately overridden locally instead of changing the parent package.
-		const section =
-			!data[requested]?.[pkg] && data[other]?.[pkg]?.startsWith('catalog:') ? other : requested;
+		// Production dependencies satisfy dev requests, but not the other way around.
+		const runtime = data.dependencies?.[pkg];
+		const development = data.devDependencies?.[pkg];
+		const keepRuntime = !development && runtime?.startsWith('catalog:');
+		const section = dev && !keepRuntime ? 'devDependencies' : 'dependencies';
+		if (!dev && !runtime && development?.startsWith('catalog:')) {
+			if (!matchesFilesFilter(pkgPath, options)) {
+				unmodifiedFiles.add(pkgPath);
+				continue;
+			}
+			data.dependencies ??= {};
+			data.dependencies[pkg] = development;
+			delete data.devDependencies![pkg];
+			changed = true;
+		}
+
 		const declared = data[section]?.[pkg];
-		if (declared?.startsWith('catalog:')) {
+		// A requested catalog reference belongs in package.json, never inside another catalog.
+		if (declared === version) continue;
+		if (version.startsWith('catalog:')) {
+			// A later switch of catalog supersedes any queued edit to the old entry.
+			updates.delete(`${pkg} (${declared})`);
+		} else if (declared?.startsWith('catalog:')) {
 			catalog ??= readCatalog(cwd, findWorkspaceRoot(cwd), packageManager, manifest);
-			const entry = catalog.get(pkg, declared);
 			const key = `${pkg} (${declared})`;
 			const previous = updates.get(key);
+			const entry = previous?.entry ?? catalog.get(pkg, declared);
 			const current = previous?.version ?? entry.range;
-			if (current === version || isRangeWithin(current, version)) continue;
+			const range = current.replace(/^workspace:/, '');
+			if (current === version || isRangeWithin(range, version)) continue;
+			if (options.confirmCatalogUpdates && !matchesFilesFilter(catalog.file, options)) {
+				unmodifiedFiles.add(catalog.file);
+				continue;
+			}
+			if (current.startsWith('workspace:')) {
+				throw new Error(
+					`Update the workspace: dependency for ${pkg} in ${catalog.file} manually to satisfy ${version}.`
+				);
+			}
 			if (options.confirmCatalogUpdates) {
-				if (!matchesFilesFilter(catalog.file, options)) {
-					unmodifiedFiles.add(catalog.file);
-					continue;
-				}
-				entry.set(version);
-				updates.set(key, { range: previous?.range ?? entry.range, version });
+				updates.set(key, { entry, version });
 				continue;
 			}
 			// Without shared updates, fall through to inline the requested version locally.
@@ -97,6 +117,7 @@ async function updatePackages(
 	}
 
 	// Prepare both files before asking, and never commit a partial dependency update on refusal.
+	for (const { entry, version } of updates.values()) entry.set(version);
 	const writes = new Map<string, string>();
 	// At a Bun workspace root both changes are already in the same document.
 	if (changed || (catalog?.file === pkgPath && updates.size)) {
@@ -106,7 +127,7 @@ async function updatePackages(
 		const { file } = catalog;
 		if (file !== pkgPath) writes.set(file, catalog.generateCode());
 		const changes = [...updates].map(
-			([key, { range, version }]) => `${key}: ${range} → ${version}`
+			([key, { entry, version }]) => `${key}: ${entry.range} → ${version}`
 		);
 		if (!(await options.confirmCatalogUpdates({ file, changes })))
 			throw new Error('Catalog update cancelled.');

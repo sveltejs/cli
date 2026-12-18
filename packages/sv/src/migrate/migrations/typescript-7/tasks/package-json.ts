@@ -61,6 +61,7 @@ export function createPackageJsonTasks() {
 			}
 
 			for (const [name, range] of Object.entries(OPTIONAL_MIN_VERSIONS)) {
+				if (!pkg.dependencies?.[name] && !pkg.devDependencies?.[name]) continue;
 				const current = dependencyVersion(name);
 				if (current && isVersionUnsupportedBelow(current, range)) setDependency(name, range);
 			}

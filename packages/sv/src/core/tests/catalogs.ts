@@ -59,14 +59,80 @@ it('resolves on demand and edits only the selected YAML scalars, preserving inde
 	expect((await createWorkspace({ cwd })).dependencyVersion('svelte')).toBe('5.60.0');
 });
 
-it('keeps stricter catalog ranges without asking, even for a request in the other section', async () => {
+it('keeps a production catalog reference for a compatible dev dependency request', async () => {
 	const { cwd, read } = project({ 'package.json': pkg, [pnpm]: yaml });
 	const { sv, finalize } = prepareSvApi(await createWorkspace({ cwd }));
 	sv.devDependency('svelte', '^5.50.0');
-	sv.dependency('typescript', '^6.0.0');
 	expect((await finalize()).installNeeded).toBe(false);
 	expect(read('package.json')).toBe(pkg);
 	expect(read(pnpm)).toBe(yaml);
+});
+
+it('promotes a compatible dev catalog reference when required at runtime', async () => {
+	const { cwd, read } = project({ 'package.json': pkg, [pnpm]: yaml });
+	const { sv, finalize } = prepareSvApi(await createWorkspace({ cwd }));
+	sv.dependency('typescript', '^6.0.0');
+	expect((await finalize()).installNeeded).toBe(true);
+	expect(JSON.parse(read('package.json'))).toEqual({
+		dependencies: { svelte: 'catalog:', typescript: 'catalog:tools' },
+		devDependencies: { unrelated: 'catalog:missing' }
+	});
+	expect(read(pnpm)).toBe(yaml);
+});
+
+it('keeps requests for catalog references local, including on repeat runs', async () => {
+	const { cwd, read } = project({
+		'package.json': '{}',
+		[pnpm]: yaml + '        svelte: ^5.50.0\n'
+	});
+	const confirmCatalogUpdates = vi.fn(() => true);
+	for (const [reference, changed] of [
+		['catalog:', true],
+		['catalog:', false],
+		['catalog:tools', true]
+	] as const) {
+		const { sv, finalize } = prepareSvApi(await createWorkspace({ cwd }), {
+			confirmCatalogUpdates
+		});
+		if (reference === 'catalog:tools') sv.devDependency('svelte', '^5.60.0');
+		sv.devDependency('svelte', reference);
+		expect((await finalize()).installNeeded).toBe(changed);
+		expect(JSON.parse(read('package.json')).devDependencies.svelte).toBe(reference);
+	}
+	expect(confirmCatalogUpdates).not.toHaveBeenCalled();
+});
+
+it('compares workspace ranges without replacing local links with registry versions', async () => {
+	const source = 'catalog:\n  svelte: workspace:^5.59.0\n';
+	const { cwd, read } = project({ 'package.json': pkg, [pnpm]: source });
+	const workspace = await createWorkspace({ cwd });
+	const compatible = prepareSvApi(workspace);
+	compatible.sv.dependency('svelte', '^5.50.0');
+	expect((await compatible.finalize()).installNeeded).toBe(false);
+	for (const options of [{}, { confirmCatalogUpdates: () => true }]) {
+		const upgrade = prepareSvApi(workspace, options);
+		upgrade.sv.dependency('svelte', '^5.60.0');
+		await expect(upgrade.finalize()).rejects.toThrow('workspace:');
+	}
+	expect(read('package.json')).toBe(pkg);
+	expect(read(pnpm)).toBe(source);
+});
+
+it('finds the pnpm catalog above a member with its own workspaces field', async () => {
+	const { cwd, read } = project({
+		'package.json': JSON.stringify({ packageManager: 'pnpm@11.28.3' }),
+		'app/package.json': JSON.stringify({
+			workspaces: ['plugins/*'],
+			dependencies: { svelte: 'catalog:' }
+		}),
+		[pnpm]: yaml
+	});
+	const workspace = await createWorkspace({ cwd: path.join(cwd, 'app') });
+	expect(workspace.dependencyVersion('svelte')).toBe('5.59.0');
+	const { sv, finalize } = prepareSvApi(workspace, { confirmCatalogUpdates: () => true });
+	sv.dependency('svelte', '^5.60.0');
+	await finalize();
+	expect(read(pnpm)).toBe(yaml.replace('5.59.0', '5.60.0'));
 });
 
 it('prefers Yarn over a stale pnpm config for both lookup and writes', async () => {

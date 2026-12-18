@@ -26,14 +26,15 @@ export default defineMigrationTask({
 	run: ({ sv, cwd, dependencyVersion }) => {
 		sv.devDependency('@sveltejs/kit', '^3.0.0');
 
-		for (const [pkg, range] of Object.entries(KIT3_MIN_VERSIONS)) {
-			const current = dependencyVersion(pkg);
-			if (current && isVersionUnsupportedBelow(current, range)) sv.devDependency(pkg, range);
+		const { data: pkg } = loadPackageJson(cwd);
+		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
+		for (const [name, range] of Object.entries(KIT3_MIN_VERSIONS)) {
+			if (!dependencies[name]) continue;
+			const current = dependencyVersion(name);
+			if (current && isVersionUnsupportedBelow(current, range)) sv.devDependency(name, range);
 		}
 
 		// Adapters track Kit's major, so installed adapters must move to their compatible major too.
-		const { data: pkg } = loadPackageJson(cwd);
-		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
 		for (const name of Object.keys(dependencies)) {
 			if (ADAPTERS[name]) sv.devDependency(name, ADAPTERS[name]);
 		}

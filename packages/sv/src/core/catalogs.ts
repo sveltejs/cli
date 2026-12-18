@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse, type AgentName, type YamlDocument } from '@sveltejs/sv-utils';
+import * as find from 'empathic/find';
 
 export type ConfirmCatalogUpdates = (update: {
 	file: string;
@@ -43,9 +44,20 @@ export function readCatalog(
 		typeof data?.packageManager === 'string'
 			? data.packageManager.split('@')[0]
 			: data?.devEngines?.packageManager?.name;
+	// pnpm ignores nested package.json workspaces fields. Look above that boundary
+	// for its workspace file without changing where we read Yarn or Bun settings.
+	const manager = declared ?? packageManager;
+	if (
+		!files.has('pnpm') &&
+		(manager === 'pnpm' || (!declared && !files.size && manager === 'npm'))
+	) {
+		const pnpm = find.up('pnpm-workspace.yaml', { cwd: root });
+		if (pnpm && (!root.includes('.test-output') || pnpm.includes('.test-output'))) {
+			files.set('pnpm', path.relative(root, pnpm));
+		}
+	}
 	const filename =
-		files.get(declared ?? packageManager) ??
-		(!declared && files.size === 1 ? [...files.values()][0] : undefined);
+		files.get(manager) ?? (!declared && files.size === 1 ? [...files.values()][0] : undefined);
 	if (!filename)
 		throw new Error(
 			`Cannot determine the dependency catalog for ${root}. Check the workspace packageManager and catalog configuration.`
@@ -69,21 +81,23 @@ export function readCatalog(
 }
 
 function jsonCatalog({ data, source, generateCode }: ReturnType<typeof parse.json>) {
+	const config = data.workspaces?.catalog || data.workspaces?.catalogs ? data.workspaces : data;
 	return {
 		source,
 		generateCode,
 		lookup(name: string, pkg: string): Entry | undefined {
-			for (const config of [data.workspaces, data]) {
-				const map = (name === 'default' && config?.catalog) || config?.catalogs?.[name];
-				if (!map) continue;
-				if (typeof map[pkg] !== 'string') return;
-				return {
-					range: map[pkg],
-					set(version) {
-						map[pkg] = version;
-					}
-				};
-			}
+			// Bun can split the default catalog between these two maps.
+			const map =
+				name === 'default' && config.catalog?.[pkg] !== undefined
+					? config.catalog
+					: config.catalogs?.[name];
+			if (typeof map?.[pkg] !== 'string') return;
+			return {
+				range: map[pkg],
+				set(version) {
+					map[pkg] = version;
+				}
+			};
 		}
 	};
 }
