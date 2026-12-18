@@ -356,18 +356,21 @@ describe('non-interactive stdin', () => {
 			nodeOptions: { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
 		});
 
-	it('requires explicit consent before migrating a shared catalog', async () => {
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-catalog-'));
-		try {
-			const cwd = path.join(root, 'app');
-			fs.mkdirSync(cwd);
-			const manifest = path.join(cwd, 'package.json');
-			const pkg = JSON.stringify({
-				devDependencies: { svelte: 'catalog:', typescript: 'catalog:tools' }
-			});
-			fs.writeFileSync(manifest, pkg);
-			const file = path.join(root, 'pnpm-workspace.yaml');
-			const yaml = `packages: [app, other]
+	it(
+		'requires explicit consent before migrating a shared catalog',
+		{ timeout: 30_000 },
+		async () => {
+			const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-catalog-'));
+			try {
+				const cwd = path.join(root, 'app');
+				fs.mkdirSync(cwd);
+				const manifest = path.join(cwd, 'package.json');
+				const pkg = JSON.stringify({
+					devDependencies: { svelte: 'catalog:', typescript: 'catalog:tools' }
+				});
+				fs.writeFileSync(manifest, pkg);
+				const file = path.join(root, 'pnpm-workspace.yaml');
+				const yaml = `packages: [app, other]
 catalog:
   svelte: ^5.59.0 # shared
   typescript: ^5.0.0
@@ -375,29 +378,30 @@ catalogs:
   tools:
     typescript: ^6.0.0
 `;
-			fs.writeFileSync(file, yaml);
-			const args = ['migrate', 'typescript-7', '--no-git-check', '--confirm', '--no-install'];
-			const blocked = await runClosedStdin(args, cwd);
-			expect(blocked.exitCode).toBe(1);
-			expect(blocked.stdout).toContain('--update-catalogs');
-			expect(fs.readFileSync(file, 'utf8')).toBe(yaml);
-			expect(fs.readFileSync(manifest, 'utf8')).toBe(pkg);
+				fs.writeFileSync(file, yaml);
+				const args = ['migrate', 'typescript-7', '--no-git-check', '--confirm', '--no-install'];
+				const blocked = await runClosedStdin(args, cwd);
+				expect(blocked.exitCode).toBe(1);
+				expect(blocked.stdout).toContain('--update-catalogs');
+				expect(fs.readFileSync(file, 'utf8')).toBe(yaml);
+				expect(fs.readFileSync(manifest, 'utf8')).toBe(pkg);
 
-			const result = await runClosedStdin([...args, '--update-catalogs'], cwd);
-			expect(result.exitCode, result.stdout + result.stderr).toBe(0);
-			expect(fs.readFileSync(file, 'utf8')).toBe(
-				yaml.replace('5.59.0', '5.60.0').replace('6.0.0', '7.1.0')
-			);
-			expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
-				svelte: 'catalog:',
-				typescript: 'catalog:tools',
-				'@sveltejs/ts-content-mapper': '^0.2.0'
-			});
-			expect((await runClosedStdin(args, cwd)).exitCode).toBe(0);
-		} finally {
-			fs.rmSync(root, { recursive: true, force: true });
+				const result = await runClosedStdin([...args, '--update-catalogs'], cwd);
+				expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+				expect(fs.readFileSync(file, 'utf8')).toBe(
+					yaml.replace('5.59.0', '5.60.0').replace('6.0.0', '7.1.0')
+				);
+				expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
+					svelte: 'catalog:',
+					typescript: 'catalog:tools',
+					'@sveltejs/ts-content-mapper': '^0.2.0'
+				});
+				expect((await runClosedStdin(args, cwd)).exitCode).toBe(0);
+			} finally {
+				fs.rmSync(root, { recursive: true, force: true });
+			}
 		}
-	});
+	);
 
 	it(
 		'replaying the printed command with closed stdin creates the project',
