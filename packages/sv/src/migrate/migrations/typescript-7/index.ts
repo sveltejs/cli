@@ -1,14 +1,15 @@
 import { coerceVersion, color, loadPackageJson } from '@sveltejs/sv-utils';
+import { createCatalogResolver, withCatalogUpdates } from '../../catalogs.ts';
 import { defineMigration } from '../../index.ts';
 import addTypes from './tasks/add-types.ts';
-import packageJson from './tasks/package-json.ts';
+import packageJson, { minimumVersions } from './tasks/package-json.ts';
 import tsconfig from './tasks/tsconfig.ts';
 
 export default defineMigration({
 	id: 'typescript-7',
 	description: 'Migrate a Svelte/SvelteKit project to TypeScript 7.1 with content mappers',
-	setup: ({ pkg, requires }) => {
-		const dependencies = { ...pkg.dependencies, ...pkg.devDependencies };
+	setup: ({ cwd, pkg, requires }) => {
+		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
 		if (!dependencies.svelte && !dependencies['@sveltejs/kit']) {
 			throw new Error(
 				`${color.command('svelte')} is not a dependency in package.json - this doesn't look like a Svelte project.\n` +
@@ -16,35 +17,31 @@ export default defineMigration({
 			);
 		}
 
-		if (dependencies.svelte) {
-			const svelteVersion = coerceVersion(dependencies.svelte);
+		const resolve = createCatalogResolver(cwd);
+		const svelte = resolve('svelte', dependencies.svelte);
+		const kit = resolve('@sveltejs/kit', dependencies['@sveltejs/kit']);
+		if (svelte) {
+			const svelteVersion = coerceVersion(svelte);
 			if (svelteVersion.major && svelteVersion.major < 5) {
 				requires('svelte-5');
 			}
 		}
 
-		if (dependencies['@sveltejs/kit']) {
-			const kitVersion = coerceVersion(dependencies['@sveltejs/kit']);
+		if (kit) {
+			const kitVersion = coerceVersion(kit);
 			if (kitVersion.major && kitVersion.major < 3) {
 				requires('sveltekit-3');
 			}
 		}
 	},
 	collect: ({ cwd, tasks }) => {
-		tasks.add(packageJson, { prerequisite: true });
+		const { data: pkg } = loadPackageJson(cwd);
+		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
+		tasks.add(withCatalogUpdates(packageJson, cwd, dependencies, minimumVersions), {
+			prerequisite: true
+		});
 		tasks.add(tsconfig, { prerequisite: true });
-
-		let isKit = false;
-		try {
-			const { data: pkg } = loadPackageJson(cwd);
-			isKit = Boolean(
-				pkg.devDependencies?.['@sveltejs/kit'] || pkg.dependencies?.['@sveltejs/kit']
-			);
-		} catch {
-			// ignore when package.json cannot be read
-		}
-
-		if (isKit) {
+		if (dependencies['@sveltejs/kit']) {
 			tasks.add(addTypes, { prerequisite: true });
 		}
 	}

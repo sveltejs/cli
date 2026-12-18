@@ -152,11 +152,8 @@ export async function createWorkspace({
 
 export function findWorkspaceRoot(cwd: string): string {
 	for (const directory of walk.up(cwd)) {
+		if (fs.existsSync(path.join(directory, 'pnpm-workspace.yaml'))) return directory;
 		if (fs.existsSync(path.join(directory, filePaths.packageJson))) {
-			// in pnpm it can be a file
-			if (fs.existsSync(path.join(directory, 'pnpm-workspace.yaml'))) {
-				return directory;
-			}
 			// in other package managers it's a workspaces key in the package.json
 			const { data } = loadPackageJson(directory);
 			if (data.workspaces) {

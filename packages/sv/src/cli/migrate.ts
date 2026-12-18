@@ -50,6 +50,7 @@ const OptionsSchema = v.strictObject({
 		v.transform(normalizeTasksOption)
 	),
 	confirm: v.optional(v.boolean(), false),
+	updateCatalogs: v.optional(v.boolean(), false),
 	install: v.optional(v.union([v.boolean(), v.picklist(AGENT_NAMES)]), true)
 });
 type Options = v.InferOutput<typeof OptionsSchema>;
@@ -67,6 +68,7 @@ export const migrate = new Command('migrate')
 		'--tasks [task...]',
 		'migration tasks to run. Omit list of tasks to show available tasks. Use `--task all` to run all migration tasks.'
 	)
+	.option('--update-catalogs', 'allow updating shared dependency catalogs')
 	.option('--confirm', 'skip the final confirmation prompt')
 	.option('--no-install', 'skip installing dependencies')
 	.addOption(installOption)
@@ -283,9 +285,31 @@ async function determineTasks(
 		.join('\n- ');
 	p.note(`- ${recapMessage}`, 'Migration steps', { format: (line) => line });
 
-	if (!options.confirm) {
-		const message = 'Do you want to proceed?';
-		common.assertPrompt(message, 'Rerun with --confirm to skip the confirmation.');
+	const updates = tasksToRun.flatMap(({ catalogUpdate }) =>
+		catalogUpdate && (!options.files || path.matchesGlob(catalogUpdate.file, options.files))
+			? [catalogUpdate]
+			: []
+	);
+	if (updates.length) {
+		p.note(
+			updates.map(({ file, changes }) => `${file}\n${changes.join('\n')}`).join('\n'),
+			'Catalog updates',
+			{ format: (line) => line }
+		);
+		p.log.warn(
+			'These changes affect all workspace packages using these entries, including those not being migrated.'
+		);
+	}
+
+	const confirmCatalogs = updates.length > 0 && !options.updateCatalogs;
+	if (!options.confirm || confirmCatalogs) {
+		const message = confirmCatalogs
+			? 'Update the shared catalog and proceed with the migration?'
+			: 'Do you want to proceed?';
+		common.assertPrompt(
+			message,
+			`Rerun with --confirm${confirmCatalogs ? ' --update-catalogs' : ''} to skip the confirmation.`
+		);
 		const proceed = await p.confirm({
 			message,
 			initialValue: false
@@ -316,7 +340,11 @@ async function collectMigrationTasks(migration: Migration, cwd: string) {
 			}
 		}
 	};
-	await migration.collect(collectOptions);
+	try {
+		await migration.collect(collectOptions);
+	} catch (err) {
+		common.errorAndExit(err instanceof Error ? err.message : String(err));
+	}
 	return allTasks;
 }
 
