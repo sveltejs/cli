@@ -11,6 +11,7 @@ import {
 	type Package,
 	type SvelteAst
 } from '@sveltejs/sv-utils';
+import { createCatalogResolver } from '../../../catalogs.ts';
 import { defineMigrationTask } from '../../../index.ts';
 
 const CONTENT_MAPPER_PACKAGE = '@sveltejs/ts-content-mapper';
@@ -24,6 +25,12 @@ const OPTIONAL_MIN_VERSIONS = {
 	svelte: '^5.60.0',
 	'svelte-check': '^4.8.0'
 } as const;
+
+export const minimumVersions: Record<string, string> = {
+	[CONTENT_MAPPER_PACKAGE]: CONTENT_MAPPER_MIN_VERSION,
+	typescript: TYPESCRIPT_MIN_VERSION,
+	...OPTIONAL_MIN_VERSIONS
+};
 
 const SOURCE_FILE_GLOB = '**/*.{js,ts,mjs,mts,cjs,cts,jsx,tsx,svelte}';
 const SOURCE_FILE_EXCLUDES = [
@@ -40,19 +47,23 @@ const SOURCE_FILE_EXCLUDES = [
 export default defineMigrationTask({
 	id: 'package-json',
 	description: 'Update package.json dependencies for TypeScript 7',
-	run: ({ sv, cwd, dependencyVersion }) => {
+	run: ({ sv, cwd, dependencyVersion: declaredVersion }) => {
 		sv.file(
 			'package.json',
 			transforms.json<Package>(({ content, data }) => {
 				if (!content) return false;
 
 				let changed = false;
+				const resolve = createCatalogResolver(cwd);
+				const dependencyVersion = (name: string) => resolve(name, declaredVersion(name));
 
 				const setDependency = (name: string, range: string) => {
 					const section = data.dependencies?.[name] ? 'dependencies' : 'devDependencies';
 					data[section] ??= {};
 					const declared = data[section][name];
-					if (declared && isRangeWithin(declared, range)) return;
+					// Catalog ranges are updated in the workspace, never inlined here.
+					if (declared?.startsWith('catalog:') || (declared && isRangeWithin(declared, range)))
+						return;
 					data[section][name] = range;
 					changed = true;
 				};

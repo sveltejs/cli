@@ -6,6 +6,7 @@ import {
 	transforms,
 	type AstTypes
 } from '@sveltejs/sv-utils';
+import { createCatalogResolver } from '../../../catalogs.ts';
 import { defineMigrationTask } from '../../../index.ts';
 import { addTypesToFile, classifyKitFile, type KitFileSettings } from './add-types/migrate.ts';
 
@@ -16,7 +17,10 @@ export default defineMigrationTask({
 		if (!isKit) return;
 
 		const settings = readKitFileSettings(cwd, directory.kitRoutes);
-		const kitHooksImportPath = resolveHooksTypesFrom(dependencyVersion('@sveltejs/kit'));
+		const resolve = createCatalogResolver(cwd);
+		const kitHooksImportPath = resolveHooksTypesFrom(
+			resolve('@sveltejs/kit', dependencyVersion('@sveltejs/kit'))
+		);
 
 		sv.files(
 			{
