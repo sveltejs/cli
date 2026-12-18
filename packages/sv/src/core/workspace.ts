@@ -151,6 +151,11 @@ export async function createWorkspace({
 }
 
 export function findWorkspaceRoot(cwd: string): string {
+	// Nested Yarn and Bun projects can have their own lockfile but no `workspaces`
+	// field. Neither dependency lookup nor catalog edits should use the outer project.
+	if (['yarn.lock', 'bun.lock', 'bun.lockb'].some((lock) => fs.existsSync(path.join(cwd, lock)))) {
+		return path.resolve(cwd);
+	}
 	for (const directory of walk.up(cwd)) {
 		if (fs.existsSync(path.join(directory, 'pnpm-workspace.yaml'))) return directory;
 		if (fs.existsSync(path.join(directory, filePaths.packageJson))) {

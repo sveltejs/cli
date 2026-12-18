@@ -20,6 +20,8 @@ export type MigrationSetupOptions = {
 
 export type MigrationCollectOptions = {
 	cwd: string;
+	listing?: boolean;
+	files?: string;
 	tasks: {
 		add: (task: Task, options: TaskOptions) => void;
 	};

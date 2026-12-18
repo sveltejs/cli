@@ -34,10 +34,11 @@ export default defineMigration({
 			}
 		}
 	},
-	collect: ({ cwd, tasks }) => {
+	collect: (options) => {
+		const { cwd, tasks } = options;
 		const { data: pkg } = loadPackageJson(cwd);
 		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
-		tasks.add(withCatalogUpdates(packageJson, cwd, dependencies, minimumVersions), {
+		tasks.add(withCatalogUpdates(packageJson, options, dependencies, minimumVersions), {
 			prerequisite: true
 		});
 		tasks.add(tsconfig, { prerequisite: true });
