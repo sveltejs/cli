@@ -43,6 +43,7 @@ import {
 } from '../core/package-manager.ts';
 import { verifyCleanWorkingDirectory, verifyUnsupportedAddons } from '../core/verifiers.ts';
 import { createWorkspace, type Workspace } from '../core/workspace.ts';
+import { catalogConfirmation, updateCatalogsOption } from './catalogs.ts';
 
 const officialAddons = Object.values(_officialAddons);
 // picker value that opens the community add-ons prompt
@@ -56,6 +57,7 @@ const OptionsSchema = v.pipe(
 		packageManager: v.optional(v.picklist(AGENT_NAMES)),
 		gitCheck: v.boolean(),
 		downloadCheck: v.boolean(),
+		updateCatalogs: v.optional(v.boolean()),
 		addons: v.record(v.string(), v.optional(v.array(v.string())))
 	}),
 	v.transform(normalizeInstallFlags)
@@ -73,6 +75,7 @@ export const add = new Command('add')
 	.addOption(common.cliOptions.cwd)
 	.addOption(common.cliOptions.noGitCheck)
 	.addOption(common.cliOptions.noDownloadCheck)
+	.addOption(updateCatalogsOption)
 	.addOption(common.cliOptions.noInstall)
 	.addOption(installOption)
 	.addOption(packageManagerOption)
@@ -872,7 +875,9 @@ export async function runAddonsApply({
 		loadedAddons,
 		workspace,
 		setupResults,
-		options: answers
+		options: answers,
+		confirmCatalogUpdates:
+			command === 'add' ? catalogConfirmation(command, options.updateCatalogs) : undefined
 	});
 
 	const addonSuccess: string[] = [];
@@ -964,6 +969,7 @@ export async function runAddonsApply({
 
 	if (command === 'add') {
 		if (!options.gitCheck) argsFormattedAddons.push('--no-git-check');
+		if (options.updateCatalogs) argsFormattedAddons.push('--update-catalogs');
 
 		common.buildAndLogArgs(packageManager, options.install, 'add', argsFormattedAddons);
 	}

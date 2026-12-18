@@ -9,11 +9,12 @@ import {
 	saveFile,
 	resolveCommand,
 	type AgentName,
-	transforms,
+	parse,
 	type Package,
 	minimizeDiff
 } from '@sveltejs/sv-utils';
 import { exec } from 'tinyexec';
+import { readCatalog, type Catalog, type ConfirmCatalogUpdates } from './catalogs.ts';
 import { sort_record, filePaths } from './common.ts';
 import {
 	createLoadedAddon,
@@ -29,41 +30,94 @@ import {
 } from './config.ts';
 import { TESTING } from './env.ts';
 import type { Question } from './options.ts';
-import { createWorkspace, type Workspace } from './workspace.ts';
+import { createWorkspace, findWorkspaceRoot, type Workspace } from './workspace.ts';
 
-function updatePackages(
-	dependencies: Array<{ pkg: string; version: string; dev: boolean }>,
-	sv: SvApi
-): { installNeeded: boolean } {
-	let installNeeded = false;
-	if (dependencies.length === 0) return { installNeeded };
+type Dependency = { pkg: string; version: string; dev: boolean };
 
+async function updatePackages(
+	dependencies: Dependency[],
+	workspace: Workspace,
+	options: PrepareSvApiOptions,
+	modifiedFiles: Set<string>,
+	unmodifiedFiles: Set<string>
+): Promise<boolean> {
+	if (!dependencies.length) return false;
+
+	const { cwd, packageManager } = workspace;
 	const pkgPath = filePaths.packageJson;
-	sv.file(
-		pkgPath,
-		transforms.json<Package>(({ content, data }) => {
-			if (!content) throw new Error(`Invalid workspace: missing '${pkgPath}'`);
+	const source = loadFile(cwd, pkgPath);
+	if (!source) throw new Error(`Invalid workspace: missing '${pkgPath}'`);
+	const manifest = parse.json(source);
+	const data: Package = manifest.data;
+	let changed = false;
+	let catalog: Catalog | undefined;
+	const updates = new Map<string, { range: string; version: string }>();
 
-			for (const { dev, pkg, version } of dependencies) {
-				const dependency = dev ? 'devDependencies' : 'dependencies';
-				data[dependency] ??= {};
-
-				// keep a stricter existing range (e.g. `^9.2.0` when the add-on asks for `^9.0.0`)
-				const declared = data[dependency][pkg];
-				if (declared && isRangeWithin(declared, version)) continue;
-
-				installNeeded = true;
-				data[dependency][pkg] = version;
+	for (const { dev, pkg, version } of dependencies) {
+		const requested = dev ? 'devDependencies' : 'dependencies';
+		const other = dev ? 'dependencies' : 'devDependencies';
+		// Keep local catalog references in their original section. Inherited references
+		// are deliberately overridden locally instead of changing the parent package.
+		const section =
+			!data[requested]?.[pkg] && data[other]?.[pkg]?.startsWith('catalog:') ? other : requested;
+		const declared = data[section]?.[pkg];
+		if (declared?.startsWith('catalog:')) {
+			catalog ??= readCatalog(cwd, findWorkspaceRoot(cwd), packageManager, manifest);
+			const entry = catalog.get(pkg, declared);
+			const key = `${pkg} (${declared})`;
+			const previous = updates.get(key);
+			const current = previous?.version ?? entry.range;
+			if (current === version || isRangeWithin(current, version)) continue;
+			if (options.confirmCatalogUpdates) {
+				if (!matchesFilesFilter(catalog.file, options)) {
+					unmodifiedFiles.add(catalog.file);
+					continue;
+				}
+				entry.set(version);
+				updates.set(key, { range: previous?.range ?? entry.range, version });
+				continue;
 			}
+			// Without shared updates, fall through to inline the requested version locally.
+		} else if (declared && isRangeWithin(declared, version)) {
+			// Keep a stricter existing range (e.g. `^9.2.0` when asked for `^9.0.0`).
+			continue;
+		}
+		if (!matchesFilesFilter(pkgPath, options)) {
+			unmodifiedFiles.add(pkgPath);
+			continue;
+		}
+		data[section] ??= {};
+		data[section][pkg] = version;
+		changed = true;
+	}
 
-			if (!installNeeded) return false; // do not edit the file if no changes were made
+	if (changed) {
+		if (data.dependencies) data.dependencies = sort_record(data.dependencies);
+		if (data.devDependencies) data.devDependencies = sort_record(data.devDependencies);
+	}
 
-			if (data.dependencies) data.dependencies = sort_record(data.dependencies);
-			if (data.devDependencies) data.devDependencies = sort_record(data.devDependencies);
-		})
-	);
-
-	return { installNeeded };
+	// Prepare both files before asking, and never commit a partial dependency update on refusal.
+	const writes = new Map<string, string>();
+	// At a Bun workspace root both changes are already in the same document.
+	if (changed || (catalog?.file === pkgPath && updates.size)) {
+		writes.set(pkgPath, minimizeDiff(source, manifest.generateCode()));
+	}
+	if (catalog && updates.size && options.confirmCatalogUpdates) {
+		const { file } = catalog;
+		if (file !== pkgPath) writes.set(file, catalog.generateCode());
+		const changes = [...updates].map(
+			([key, { range, version }]) => `${key}: ${range} → ${version}`
+		);
+		if (!(await options.confirmCatalogUpdates({ file, changes })))
+			throw new Error('Catalog update cancelled.');
+		if (loadFile(cwd, file) !== catalog.source || loadFile(cwd, pkgPath) !== source) {
+			throw new Error('Dependency files changed during confirmation. Please try again.');
+		}
+	}
+	for (const [file, content] of writes) {
+		modifiedFiles.add(saveFile(cwd, file, content, options.saveFileInfix));
+	}
+	return writes.size > 0;
 }
 
 export type InstallOptions<Addons extends AddonMap> = {
@@ -71,6 +125,8 @@ export type InstallOptions<Addons extends AddonMap> = {
 	addons: Addons;
 	options: OptionMap<Addons>;
 	packageManager?: AgentName;
+	/** Update shared catalog entries. By default, keep compatible references and inline required changes locally. */
+	updateCatalogs?: boolean;
 };
 
 export type AddonMap = Record<string, Addon<any, any>>;
@@ -95,7 +151,8 @@ export async function add<Addons extends AddonMap>({
 	addons,
 	cwd,
 	options,
-	packageManager = 'npm'
+	packageManager = 'npm',
+	updateCatalogs = false
 }: InstallOptions<Addons>): Promise<AddResult> {
 	const workspace = await createWorkspace({ cwd, packageManager });
 
@@ -106,16 +163,24 @@ export async function add<Addons extends AddonMap>({
 
 	const setupResults = await setupAddons(loadedAddons, workspace, options);
 
-	return await applyAddons({ loadedAddons, workspace, options, setupResults });
+	return await applyAddons({
+		loadedAddons,
+		workspace,
+		options,
+		setupResults,
+		confirmCatalogUpdates: updateCatalogs ? () => true : undefined
+	});
 }
 
 export type ApplyAddonOptions = {
+	confirmCatalogUpdates?: ConfirmCatalogUpdates;
 	loadedAddons: LoadedAddon[];
 	options: OptionMap<AddonMap>;
 	workspace: Workspace;
 	setupResults: Record<string, SetupResult>;
 };
 export async function applyAddons({
+	confirmCatalogUpdates,
 	loadedAddons,
 	workspace,
 	setupResults,
@@ -160,6 +225,7 @@ export async function applyAddons({
 			cancels,
 			installNeeded: addonInstallNeeded
 		} = await runAddon({
+			confirmCatalogUpdates,
 			workspace: addonWorkspace,
 			workspaceOptions,
 			addon,
@@ -260,13 +326,21 @@ export async function setupAddons(
 }
 
 type RunAddon = {
+	confirmCatalogUpdates?: ConfirmCatalogUpdates;
 	workspace: Workspace;
 	workspaceOptions: OptionValues<any>;
 	addon: AddonDefinition;
 	loaded: LoadedAddon;
 	multiple: boolean;
 };
-async function runAddon({ addon, loaded, multiple, workspace, workspaceOptions }: RunAddon) {
+async function runAddon({
+	confirmCatalogUpdates,
+	addon,
+	loaded,
+	multiple,
+	workspace,
+	workspaceOptions
+}: RunAddon) {
 	let modifiedFiles = new Set<string>();
 
 	// apply default addon options
@@ -279,6 +353,7 @@ async function runAddon({ addon, loaded, multiple, workspace, workspaceOptions }
 	}
 
 	const { sv, finalize } = prepareSvApi(workspace, {
+		confirmCatalogUpdates,
 		executeOutputPrefix: multiple ? `${addon.id}: ` : ''
 	});
 
@@ -302,7 +377,7 @@ async function runAddon({ addon, loaded, multiple, workspace, workspaceOptions }
 
 	let installNeeded = false;
 	if (cancels.length === 0) {
-		({ modifiedFiles, installNeeded } = finalize());
+		({ modifiedFiles, installNeeded } = await finalize());
 	}
 
 	return {
@@ -352,6 +427,7 @@ function editFile(
 }
 
 type PrepareSvApiOptions = {
+	confirmCatalogUpdates?: ConfirmCatalogUpdates;
 	filesFilter?: string | undefined;
 	executeOutputPrefix?: string | undefined;
 	saveFileInfix?: string | undefined;
@@ -404,13 +480,13 @@ export function prepareSvApi(
 	}
 ): {
 	sv: SvApi;
-	finalize: () => {
+	finalize: () => Promise<{
 		modifiedFiles: Set<string>;
 		unmodifiedFiles: Set<string>;
 		installNeeded: boolean;
-	};
+	}>;
 } {
-	const dependencies: Array<{ pkg: string; version: string; dev: boolean }> = [];
+	const dependencies: Dependency[] = [];
 	const modifiedFiles = new Set<string>();
 	const unmodifiedFiles = new Set<string>();
 
@@ -471,8 +547,14 @@ export function prepareSvApi(
 	};
 	return {
 		sv,
-		finalize: () => {
-			const { installNeeded } = updatePackages(dependencies, sv);
+		finalize: async () => {
+			const installNeeded = await updatePackages(
+				dependencies,
+				workspace,
+				options,
+				modifiedFiles,
+				unmodifiedFiles
+			);
 
 			return {
 				modifiedFiles,

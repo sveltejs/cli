@@ -13,6 +13,7 @@ export type Migration = {
 };
 
 export type MigrationSetupOptions = {
+	dependencyVersion: Workspace['dependencyVersion'];
 	cwd: string;
 	pkg: Package;
 	requires: (migrationId: string) => void;
@@ -30,7 +31,6 @@ export type TaskOptions = {
 };
 
 export type Task = {
-	catalogUpdate?: { file: string; changes: string[] };
 	id: string;
 	description: string;
 	run: (options: TaskRunOptions) => Promise<void> | void;

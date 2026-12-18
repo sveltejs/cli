@@ -2,4 +2,4 @@
 'sv': patch
 ---
 
-fix: update pnpm, Yarn and Bun dependency catalogs in `sv migrate typescript-7` after confirmation
+fix: resolve pnpm, Yarn and Bun dependency catalogs in migrations and add-ons and ask before updating shared entries

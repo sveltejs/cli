@@ -59,7 +59,7 @@ for (const migrationDirectory of migrationDirectories) {
 					...workspace
 				});
 
-				const { modifiedFiles } = finalize();
+				const { modifiedFiles } = await finalize();
 
 				if (modifiedFiles.size === 0) {
 					throw new Error('No files were modified by the migration.');
