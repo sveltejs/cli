@@ -54,26 +54,24 @@ export function migrateClassDirectives(content: string): {
 			return flag(start, 'resolve overlapping classes before replacing the class: directives');
 		}
 
-		// Dynamic elements also use Svelte's spread attribute handling on the client.
-		const usesSpread =
-			type === 'SvelteElement' || attributes.some((attr) => attr.type === 'SpreadAttribute');
-		// Input defaults force spread handling only on the server. A lone quoted
-		// expression can therefore be stringified on the client but not during SSR.
-		if (
-			name === 'input' &&
-			!usesSpread &&
-			existing &&
-			isQuotedExpression(existing.value) &&
-			attributes.some(
-				(attr) =>
-					attr.type === 'Attribute' &&
-					(attr.name === 'defaultValue' || attr.name === 'defaultChecked')
-			)
-		) {
-			return flag(
-				start,
-				'check how the quoted input class renders on the server and client before merging classes'
-			);
+		const hasSpread = attributes.some((attr) => attr.type === 'SpreadAttribute');
+		// Without an explicit spread, dynamic elements use spread handling only on the
+		// client and inputs with defaults only on the server. A lone quoted expression
+		// then goes through clsx on one side and string coercion on the other.
+		if (!hasSpread && existing && isQuotedExpression(existing.value)) {
+			const inputWithDefault =
+				name === 'input' &&
+				attributes.some(
+					(attr) =>
+						attr.type === 'Attribute' &&
+						(attr.name === 'defaultValue' || attr.name === 'defaultChecked')
+				);
+			if (type === 'SvelteElement' || inputWithDefault) {
+				return flag(
+					start,
+					'check how the quoted class renders on the server and client before merging classes'
+				);
+			}
 		}
 
 		const parts = existing && existing.value !== true ? [existing.value].flat() : [];
@@ -108,7 +106,7 @@ export function migrateClassDirectives(content: string): {
 		});
 
 		const object = `{ ${properties.join(', ')} }`;
-		const base = existing && classValue(content, existing.value, usesSpread);
+		const base = existing && classValue(content, existing.value, hasSpread);
 		const value = base ? `[${base}, ${object}]` : object;
 		const target = existing ?? directives[0];
 		edits.push({

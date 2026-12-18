@@ -54,13 +54,13 @@ Migrates `$app/stores` usage to `$app/state` in `.svelte` files. See the [migrat
 
 Replaces [`class:` directives](../svelte/class) with a single `class` attribute in `.svelte` files, in both legacy and runes mode. For example, `<div class="card" class:active class:disabled={!enabled}>` becomes `<div class={['card', { active, disabled: !enabled }]}>`.
 
-The migration leaves an `@migration-task` comment when a spread could supply the `class` attribute, a directive could remove an existing class, or merging classes could cause a call or `await` expression to run again on unrelated updates. It also flags class names containing backslashes that CSS tools like Tailwind scan in the source, and quoted class expressions on inputs with `defaultValue` or `defaultChecked` that can render differently on the server and client.
+The migration leaves an `@migration-task` comment when a spread could supply the `class` attribute, a directive could remove an existing class, or merging classes could cause a call or `await` expression to run again on unrelated updates. It also flags class names containing backslashes that CSS tools like Tailwind scan in the source. On `<svelte:element>` and inputs with `defaultValue` or `defaultChecked`, it flags quoted class expressions that can render differently on the server and client.
 
 Review dynamic class values for overlaps: unlike `class:active`, `{ active: false }` in a class array won't remove `active` from another entry. If you rely on a boolean or `0` becoming a class name, convert it to a string explicitly. Class arrays ignore these values.
 
 To support class objects and arrays on custom elements as well as ordinary elements, the migration updates `svelte` in your `package.json` if it allows a version below 5.16.3. If the version can't be determined (for example, when using a package manager catalog), the migration warns you to check it manually. If you publish a library, review your `peerDependencies.svelte` range too.
 
-In a monorepo, `sv migrate class` and `sv migrate const` skip nested packages with their own `package.json`. Run the migration in each Svelte package using `--cwd <path>` so it checks the right Svelte version.
+In a monorepo, `sv migrate class` and `sv migrate const` skip nested packages with their own `package.json`. Run the migration in each Svelte package using `--cwd <path>` so it checks the right Svelte version. If the package inherits Svelte from the workspace, the migration warns you when the version needs review instead of adding a local dependency.
 
 ### `const`
 

@@ -9,6 +9,7 @@ import {
 } from '@sveltejs/sv-utils';
 import * as find from 'empathic/find';
 import type { PackageJSON } from '../../core/common.ts';
+import { createWorkspace } from '../../core/workspace.ts';
 import { defineMigration, type Task, type TaskRunOptions } from '../index.ts';
 
 /** A single-task migration for syntax introduced in Svelte 5. */
@@ -16,8 +17,11 @@ export function defineSvelteMigration(task: Task) {
 	return defineMigration({
 		id: task.id,
 		description: task.description,
-		setup: ({ pkg, requires }) => {
-			const svelteVersion = pkg.dependencies?.svelte ?? pkg.devDependencies?.svelte;
+		setup: async ({ pkg, cwd, requires }) => {
+			const svelteVersion =
+				pkg.dependencies?.svelte ??
+				pkg.devDependencies?.svelte ??
+				(await createWorkspace({ cwd })).dependencyVersion('svelte');
 
 			if (!svelteVersion)
 				throw new Error(
@@ -46,7 +50,7 @@ function isSvelteBelow(range: string, minimum: string) {
 
 /** Only migrate components governed by the package.json and config we're checking. */
 export function migrateSvelteFiles(
-	{ sv, cwd }: TaskRunOptions,
+	{ sv, cwd, dependencyVersion }: TaskRunOptions,
 	marker: string,
 	minimum: string,
 	migrate: (content: string, filename: string) => { code: string | false; migrated: boolean }
@@ -75,13 +79,19 @@ export function migrateSvelteFiles(
 	if (!migrated) return;
 
 	const pkg: PackageJSON = loadPackageJson(cwd).data;
-	const svelteVersion = pkg.dependencies?.svelte ?? pkg.devDependencies?.svelte;
+	const local = pkg.dependencies?.svelte ?? pkg.devDependencies?.svelte;
+	const svelteVersion = local ?? dependencyVersion('svelte');
 	const version = minVersion(minimum);
 	if (svelteVersion) {
 		const unsupported = isSvelteBelow(svelteVersion, minimum);
-		// An explicit workspace range can establish the prerequisite, but must not
-		// be replaced with a registry dependency.
-		if (unsupported === undefined || (unsupported && svelteVersion.startsWith('workspace:'))) {
+		if (!local && unsupported !== false) {
+			log.warn(
+				`Check the Svelte dependency inherited from the workspace ("${svelteVersion}"). Migrated components require Svelte ${version} or newer.`
+			);
+		} else if (
+			unsupported === undefined ||
+			(unsupported && svelteVersion.startsWith('workspace:'))
+		) {
 			log.warn(
 				`Could not determine or update the Svelte version from "${svelteVersion}". Check that your project uses Svelte ${version} or newer.`
 			);

@@ -22,8 +22,9 @@
 <div class={[[classes].join(''), { active }]}></div>
 <div class={[['item-', enabled ? 'on' : 'off', ' row-', size % 2].join(''), { active }]}></div>
 <div class={[['item-', enabled ? size : null].join(''), { active }]}></div>
-<svelte:element this={tag} class={[classes, { active }]} />
-<svelte:element this={tag} class={[['card', classes], { active }]} />
+<!-- @migration-task check how the quoted class renders on the server and client before merging classes --><svelte:element this={tag} class="{classes}" class:active />
+<!-- @migration-task check how the quoted class renders on the server and client before merging classes --><svelte:element this={tag} class="{['card', classes]}" class:active />
+<svelte:element this={tag} {...props} class={[classes, { active }]} />
 <button {...props} class={[classes, { active }]}>Save</button>
 <div {...props} class={[['card', classes], { active }]}></div>
 <div {...props} class={['false', { active }]}></div>

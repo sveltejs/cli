@@ -81,6 +81,11 @@ test.for([
 		pkg: { devDependencies: { svelte: '^5.57.3' }, peerDependencies: { svelte: '^5.0.0' } },
 		warning: /peerDependencies\.svelte.*5\.16\.3/
 	},
+	{
+		pkg: { peerDependencies: { svelte: '^5.0.0' } },
+		inherited: '5.15.0',
+		warning: /workspace.*5\.16\.3/
+	},
 	{ pkg: { devDependencies: { svelte: 'catalog:' } }, warning: /catalog:.*5\.16\.3/ },
 	{ pkg: { dependencies: { svelte: 'catalog:svelte4' } }, warning: /catalog:svelte4.*5\.16\.3/ },
 	{ pkg: { dependencies: { svelte: 'file:../svelte-5' } }, warning: /file:.*5\.16\.3/ },
@@ -91,9 +96,17 @@ test.for([
 	}
 ])(
 	'warns without changing the declared range: $pkg',
-	async ({ pkg, warning }, { onTestFinished }) => {
-		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-class-'));
-		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+	async ({ pkg, warning, inherited }, { onTestFinished }) => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-class-'));
+		onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+		const cwd = inherited ? path.join(root, 'ui') : root;
+		if (inherited) {
+			fs.writeFileSync(
+				path.join(root, 'package.json'),
+				JSON.stringify({ workspaces: ['ui'], devDependencies: { svelte: inherited } })
+			);
+			fs.mkdirSync(cwd);
+		}
 		fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify(pkg));
 		fs.writeFileSync(path.join(cwd, 'Widget.svelte'), '<div class:active></div>');
 		const requires = vi.fn();
@@ -106,6 +119,11 @@ test.for([
 		onTestFinished(() => warn.mockRestore());
 		await classDirectives.run({ ...workspace, sv });
 		expect(warn).toHaveBeenCalledWith(expect.stringMatching(warning));
+		if (inherited) {
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringMatching(/peerDependencies\.svelte.*5\.16\.3/)
+			);
+		}
 		expect(finalize().modifiedFiles).toEqual(new Set(['Widget.svelte']));
 	}
 );
