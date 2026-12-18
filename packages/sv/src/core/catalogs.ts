@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse, type AgentName, type YamlDocument } from '@sveltejs/sv-utils';
-import * as find from 'empathic/find';
 
 export type ConfirmCatalogUpdates = (update: {
 	file: string;
@@ -16,20 +15,10 @@ export type Catalog = {
 	generateCode(): string;
 };
 
-/** Keep the root Bun manifest and ordinary package edits on the same JSON document. */
-export function readCatalog(
-	cwd: string,
+export function catalogConfig(
 	root: string,
-	packageManager: AgentName,
-	manifest?: ReturnType<typeof parse.json>
-): Catalog {
-	const rootManifest =
-		cwd === root && manifest
-			? manifest
-			: fs.existsSync(path.join(root, 'package.json'))
-				? parse.json(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
-				: undefined;
-	const data = rootManifest?.data;
+	data: Record<string, any> | undefined
+): { files: Map<string, string>; declared: string | undefined } {
 	const files = new Map<string, string>();
 	if (fs.existsSync(path.join(root, 'pnpm-workspace.yaml')))
 		files.set('pnpm', 'pnpm-workspace.yaml');
@@ -44,20 +33,26 @@ export function readCatalog(
 		typeof data?.packageManager === 'string'
 			? data.packageManager.split('@')[0]
 			: data?.devEngines?.packageManager?.name;
-	// pnpm ignores nested package.json workspaces fields. Look above that boundary
-	// for its workspace file without changing where we read Yarn or Bun settings.
-	const manager = declared ?? packageManager;
-	if (
-		!files.has('pnpm') &&
-		(manager === 'pnpm' || (!declared && !files.size && manager === 'npm'))
-	) {
-		const pnpm = find.up('pnpm-workspace.yaml', { cwd: root });
-		if (pnpm && (!root.includes('.test-output') || pnpm.includes('.test-output'))) {
-			files.set('pnpm', path.relative(root, pnpm));
-		}
-	}
+	return { files, declared };
+}
+
+/** Keep the root Bun manifest and ordinary package edits on the same JSON document. */
+export function readCatalog(
+	cwd: string,
+	root: string,
+	packageManager: AgentName,
+	manifest?: ReturnType<typeof parse.json>
+): Catalog {
+	const rootManifest =
+		cwd === root && manifest
+			? manifest
+			: fs.existsSync(path.join(root, 'package.json'))
+				? parse.json(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+				: undefined;
+	const { files, declared } = catalogConfig(root, rootManifest?.data);
 	const filename =
-		files.get(manager) ?? (!declared && files.size === 1 ? [...files.values()][0] : undefined);
+		files.get(declared ?? packageManager) ??
+		(!declared && files.size === 1 ? [...files.values()][0] : undefined);
 	if (!filename)
 		throw new Error(
 			`Cannot determine the dependency catalog for ${root}. Check the workspace packageManager and catalog configuration.`

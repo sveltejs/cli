@@ -77,18 +77,26 @@ async function updatePackages(
 			// A later switch of catalog supersedes any queued edit to the old entry.
 			updates.delete(`${pkg} (${declared})`);
 		} else if (declared?.startsWith('catalog:')) {
-			catalog ??= readCatalog(cwd, findWorkspaceRoot(cwd), packageManager, manifest);
+			catalog ??= readCatalog(
+				cwd,
+				findWorkspaceRoot(cwd, packageManager),
+				packageManager,
+				manifest
+			);
 			const key = `${pkg} (${declared})`;
 			const previous = updates.get(key);
 			const entry = previous?.entry ?? catalog.get(pkg, declared);
 			const current = previous?.version ?? entry.range;
-			const range = current.replace(/^workspace:/, '');
-			if (current === version || isRangeWithin(range, version)) continue;
+			const linked = current.startsWith('workspace:');
+			// A local link can satisfy a plain version request, but not vice versa.
+			const range = linked ? current.slice('workspace:'.length) : current;
+			const requested = linked ? version.replace(/^workspace:/, '') : version;
+			if (current === version || isRangeWithin(range, requested)) continue;
 			if (options.confirmCatalogUpdates && !matchesFilesFilter(catalog.file, options)) {
 				unmodifiedFiles.add(catalog.file);
 				continue;
 			}
-			if (current.startsWith('workspace:')) {
+			if (linked) {
 				throw new Error(
 					`Update the workspace: dependency for ${pkg} in ${catalog.file} manually to satisfy ${version}.`
 				);

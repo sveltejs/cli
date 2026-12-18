@@ -108,6 +108,7 @@ it('compares workspace ranges without replacing local links with registry versio
 	const workspace = await createWorkspace({ cwd });
 	const compatible = prepareSvApi(workspace);
 	compatible.sv.dependency('svelte', '^5.50.0');
+	compatible.sv.dependency('svelte', 'workspace:^5.50.0');
 	expect((await compatible.finalize()).installNeeded).toBe(false);
 	for (const options of [{}, { confirmCatalogUpdates: () => true }]) {
 		const upgrade = prepareSvApi(workspace, options);
@@ -120,7 +121,10 @@ it('compares workspace ranges without replacing local links with registry versio
 
 it('finds the pnpm catalog above a member with its own workspaces field', async () => {
 	const { cwd, read } = project({
-		'package.json': JSON.stringify({ packageManager: 'pnpm@11.28.3' }),
+		'package.json': JSON.stringify({
+			packageManager: 'pnpm@11.28.3',
+			devDependencies: { typescript: 'catalog:tools' }
+		}),
 		'app/package.json': JSON.stringify({
 			workspaces: ['plugins/*'],
 			dependencies: { svelte: 'catalog:' }
@@ -129,6 +133,7 @@ it('finds the pnpm catalog above a member with its own workspaces field', async 
 	});
 	const workspace = await createWorkspace({ cwd: path.join(cwd, 'app') });
 	expect(workspace.dependencyVersion('svelte')).toBe('5.59.0');
+	expect(workspace.dependencyVersion('typescript')).toBe('6.0.0');
 	const { sv, finalize } = prepareSvApi(workspace, { confirmCatalogUpdates: () => true });
 	sv.dependency('svelte', '^5.60.0');
 	await finalize();

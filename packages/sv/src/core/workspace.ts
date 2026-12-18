@@ -3,7 +3,7 @@ import path from 'node:path';
 import { type AgentName, js, loadPackageJson, minVersion, svelteConfig } from '@sveltejs/sv-utils';
 import * as find from 'empathic/find';
 import * as walk from 'empathic/walk';
-import { readCatalog, type Catalog } from './catalogs.ts';
+import { catalogConfig, readCatalog, type Catalog } from './catalogs.ts';
 import { filePaths } from './common.ts';
 import type { OptionDefinition, OptionValues } from './options.ts';
 import { detectPackageManager } from './package-manager.ts';
@@ -78,12 +78,13 @@ export async function createWorkspace({
 	const viteConfigPath = path.join(resolvedCwd, filePaths.viteConfigTS);
 	const viteConfig = fs.existsSync(viteConfigPath) ? filePaths.viteConfigTS : filePaths.viteConfig;
 
+	const manager = packageManager ?? (await detectPackageManager(cwd));
 	let dependencies: Record<string, string> = {};
 	let workspaceRoot: string | undefined;
 	if (override?.dependencies) {
 		dependencies = override.dependencies;
 	} else {
-		workspaceRoot = findWorkspaceRoot(resolvedCwd);
+		workspaceRoot = findWorkspaceRoot(resolvedCwd, manager);
 		for (const directory of walk.up(resolvedCwd, { last: workspaceRoot })) {
 			if (fs.existsSync(path.join(directory, filePaths.packageJson))) {
 				const { data: packageJson } = loadPackageJson(directory);
@@ -96,7 +97,6 @@ export async function createWorkspace({
 		}
 	}
 
-	const manager = packageManager ?? (await detectPackageManager(cwd));
 	// Resolve on demand: an unrelated missing catalog entry must not prevent workspace setup.
 	let catalog: Catalog | undefined;
 	function dependencyVersion(pkg: string) {
@@ -107,7 +107,7 @@ export async function createWorkspace({
 		if (reference) {
 			catalog ??= readCatalog(
 				resolvedCwd,
-				workspaceRoot ?? findWorkspaceRoot(resolvedCwd),
+				workspaceRoot ?? findWorkspaceRoot(resolvedCwd, manager),
 				manager
 			);
 			range = catalog.get(pkg, declared).range;
@@ -167,23 +167,29 @@ export async function createWorkspace({
 	};
 }
 
-export function findWorkspaceRoot(cwd: string): string {
+export function findWorkspaceRoot(cwd: string, packageManager?: AgentName): string {
+	let fallback: string | undefined;
 	for (const directory of walk.up(cwd)) {
 		if (fs.existsSync(path.join(directory, 'pnpm-workspace.yaml'))) return directory;
-		if (fs.existsSync(path.join(directory, filePaths.packageJson))) {
-			// in other package managers it's a workspaces key in the package.json
+		if (!fallback && fs.existsSync(path.join(directory, filePaths.packageJson))) {
 			const { data } = loadPackageJson(directory);
 			if (data.workspaces) {
-				return directory;
+				if (!packageManager) return directory;
+				// pnpm ignores nested workspaces fields. Keep the nearest manifest as
+				// fallback if there is no enclosing pnpm-workspace.yaml.
+				const { files, declared } = catalogConfig(directory, data);
+				const manager = declared ?? packageManager;
+				if (manager !== 'pnpm' && !(manager === 'npm' && !declared && !files.size)) {
+					return directory;
+				}
+				fallback = directory;
 			}
 		}
 		const parent = path.dirname(directory);
 		// For test isolation: don't walk up past .test-output directories
 		if (directory.includes('.test-output') && !parent.includes('.test-output')) break;
 	}
-	// We didn't find a workspace root, so we return the original directory
-	// it's a standalone project
-	return cwd;
+	return fallback ?? cwd;
 }
 
 /**
