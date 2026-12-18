@@ -18,10 +18,12 @@ export function defineSvelteMigration(task: Task) {
 		id: task.id,
 		description: task.description,
 		setup: async ({ pkg, cwd, requires }) => {
+			const { dependencies, devDependencies, peerDependencies }: PackageJSON = pkg;
 			const svelteVersion =
-				pkg.dependencies?.svelte ??
-				pkg.devDependencies?.svelte ??
-				(await createWorkspace({ cwd })).dependencyVersion('svelte');
+				dependencies?.svelte ??
+				devDependencies?.svelte ??
+				(await createWorkspace({ cwd })).dependencyVersion('svelte') ??
+				peerDependencies?.svelte;
 
 			if (!svelteVersion)
 				throw new Error(

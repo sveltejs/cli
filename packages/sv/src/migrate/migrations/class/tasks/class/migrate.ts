@@ -37,11 +37,21 @@ export function migrateClassDirectives(content: string): {
 		const directives = attributes.filter((attr) => attr.type === 'ClassDirective');
 		if (!directives.length) return;
 
-		const attribute = attributes.findLast(
+		const candidates = attributes.filter(
 			(attr) =>
 				attr.type === 'SpreadAttribute' ||
 				(attr.type === 'Attribute' && attr.name.toLowerCase() === 'class')
 		);
+		// A shorthand like {Class} can coexist with `class`, and on SVG it doesn't
+		// override a lowercase class supplied by a spread.
+		if (
+			candidates.length > 1 &&
+			candidates.some((attr) => attr.type === 'Attribute' && attr.name !== 'class')
+		) {
+			return flag(start, 'check differently cased class attributes before merging classes');
+		}
+
+		const attribute = candidates.at(-1);
 
 		// A directive applies *after* all spreads and can even remove an existing class.
 		// A class object in an array can only add classes.
@@ -54,7 +64,7 @@ export function migrateClassDirectives(content: string): {
 			return flag(start, 'resolve overlapping classes before replacing the class: directives');
 		}
 
-		const hasSpread = attributes.some((attr) => attr.type === 'SpreadAttribute');
+		const hasSpread = candidates.some((attr) => attr.type === 'SpreadAttribute');
 		// Without an explicit spread, dynamic elements use spread handling only on the
 		// client and inputs with defaults only on the server. A lone quoted expression
 		// then goes through clsx on one side and string coercion on the other.

@@ -32,6 +32,9 @@ test('manual review comments do not add whitespace in preformatted text', () => 
 });
 
 test.each([
+	'<svg class="icon" {Class} class:active></svg>',
+	'<svg {...defaults} {Class} class:active></svg>',
+	'<div {Class} class="card" class:active></div>',
 	'<div class:favorite={await isFavorite()} class:selected></div>',
 	'<div class="item-{await getSize()}" class:selected></div>',
 	'<div class={classes} class:favorite={!(await isHidden())}></div>',
@@ -77,6 +80,10 @@ test('requires the Svelte 5 migration for an explicit Svelte 4 workspace range',
 });
 
 test.for([
+	{
+		pkg: { peerDependencies: { svelte: '^5.0.0' } },
+		warning: /peerDependencies\.svelte.*5\.16\.3/
+	},
 	{
 		pkg: { devDependencies: { svelte: '^5.57.3' }, peerDependencies: { svelte: '^5.0.0' } },
 		warning: /peerDependencies\.svelte.*5\.16\.3/
