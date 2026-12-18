@@ -2,6 +2,8 @@
 title: Overview
 ---
 
+Hello!
+
 The command line interface (CLI), `sv`, is a toolkit for creating and maintaining Svelte applications.
 
 ## Usage
