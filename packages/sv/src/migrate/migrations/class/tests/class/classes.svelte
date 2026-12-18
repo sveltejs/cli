@@ -24,6 +24,7 @@
 <div class="item-{enabled ? size : null}" class:active></div>
 <svelte:element this={tag} class="{classes}" class:active />
 <svelte:element this={tag} class="{['card', classes]}" class:active />
+<svelte:element this={tag} {...props} class="{classes}" class:active />
 <button {...props} class="{classes}" class:active>Save</button>
 <div {...props} class="{['card', classes]}" class:active></div>
 <div {...props} class="{false}" class:active></div>
