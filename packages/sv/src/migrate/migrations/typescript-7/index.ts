@@ -22,22 +22,23 @@ export default defineMigration({
 		const kit = resolve('@sveltejs/kit', dependencies['@sveltejs/kit']);
 		if (svelte) {
 			const svelteVersion = coerceVersion(svelte);
-			if (svelteVersion.major && svelteVersion.major < 5) {
+			if (svelteVersion.major !== undefined && svelteVersion.major < 5) {
 				requires('svelte-5');
 			}
 		}
 
 		if (kit) {
 			const kitVersion = coerceVersion(kit);
-			if (kitVersion.major && kitVersion.major < 3) {
+			if (kitVersion.major !== undefined && kitVersion.major < 3) {
 				requires('sveltekit-3');
 			}
 		}
 	},
-	collect: ({ cwd, tasks }) => {
+	collect: (options) => {
+		const { cwd, tasks } = options;
 		const { data: pkg } = loadPackageJson(cwd);
 		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
-		tasks.add(withCatalogUpdates(packageJson, cwd, dependencies, minimumVersions), {
+		tasks.add(withCatalogUpdates(packageJson, options, dependencies, minimumVersions), {
 			prerequisite: true
 		});
 		tasks.add(tsconfig, { prerequisite: true });

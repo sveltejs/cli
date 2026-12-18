@@ -20,6 +20,8 @@ export type MigrationSetupOptions = {
 
 export type MigrationCollectOptions = {
 	cwd: string;
+	listing?: boolean;
+	files?: string;
 	tasks: {
 		add: (task: Task, options: TaskOptions) => void;
 	};
@@ -30,7 +32,7 @@ export type TaskOptions = {
 };
 
 export type Task = {
-	catalogUpdate?: { file: string; changes: string[] };
+	catalogUpdates?: Array<{ file: string; changes: string[] }>;
 	id: string;
 	description: string;
 	run: (options: TaskRunOptions) => Promise<void> | void;

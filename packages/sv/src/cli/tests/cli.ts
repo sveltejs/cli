@@ -366,17 +366,18 @@ describe('non-interactive stdin', () => {
 				fs.mkdirSync(cwd);
 				const manifest = path.join(cwd, 'package.json');
 				const pkg = JSON.stringify({
-					devDependencies: { svelte: 'catalog:', typescript: 'catalog:tools' }
+					devDependencies: { svelte: 'catalog:', typescript: 'catalog:6' }
 				});
 				fs.writeFileSync(manifest, pkg);
 				const file = path.join(root, 'pnpm-workspace.yaml');
 				const yaml = `packages: [app, other]
 catalog:
-  svelte: ^5.59.0 # shared
-  typescript: ^5.0.0
+    typescript: ^5.0.0
+
+    svelte: '^5.59.0' # shared
 catalogs:
-  tools:
-    typescript: ^6.0.0
+    6:
+        typescript: ^6.0.0
 `;
 				fs.writeFileSync(file, yaml);
 				const args = ['migrate', 'typescript-7', '--no-git-check', '--confirm', '--no-install'];
@@ -393,7 +394,7 @@ catalogs:
 				);
 				expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
 					svelte: 'catalog:',
-					typescript: 'catalog:tools',
+					typescript: 'catalog:6',
 					'@sveltejs/ts-content-mapper': '^0.2.0'
 				});
 				expect((await runClosedStdin(args, cwd)).exitCode).toBe(0);

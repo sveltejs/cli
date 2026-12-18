@@ -124,6 +124,7 @@ export default defineMigrationTask({
 
 				// Bump Svelte, SvelteKit, and svelte-check when installed
 				for (const [name, minRange] of Object.entries(OPTIONAL_MIN_VERSIONS)) {
+					if (!data.dependencies?.[name] && !data.devDependencies?.[name]) continue;
 					const current = dependencyVersion(name);
 					if (current && isVersionUnsupportedBelow(current, minRange)) {
 						setDependency(name, minRange);

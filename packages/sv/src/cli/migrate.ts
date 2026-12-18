@@ -124,7 +124,7 @@ export const migrate = new Command('migrate')
 				return;
 			}
 			if (verifiedOptions.tasks?.length === 0) {
-				const allTasks = await collectMigrationTasks(migration, verifiedOptions.cwd);
+				const allTasks = await collectMigrationTasks(migration, verifiedOptions);
 				if (allTasks.length === 0) {
 					common.errorAndExit(`Migration "${migration.id}" did not return any tasks.`);
 					return;
@@ -218,7 +218,7 @@ async function determineTasks(
 		return;
 	}
 
-	const allTasks = await collectMigrationTasks(migration, options.cwd);
+	const allTasks = await collectMigrationTasks(migration, options);
 
 	if (allTasks.length === 0) {
 		common.errorAndExit(`Migration "${migration.id}" did not return any tasks to run.`);
@@ -285,11 +285,7 @@ async function determineTasks(
 		.join('\n- ');
 	p.note(`- ${recapMessage}`, 'Migration steps', { format: (line) => line });
 
-	const updates = tasksToRun.flatMap(({ catalogUpdate }) =>
-		catalogUpdate && (!options.files || path.matchesGlob(catalogUpdate.file, options.files))
-			? [catalogUpdate]
-			: []
-	);
+	const updates = tasksToRun.flatMap(({ catalogUpdates }) => catalogUpdates ?? []);
 	if (updates.length) {
 		p.note(
 			updates.map(({ file, changes }) => `${file}\n${changes.join('\n')}`).join('\n'),
@@ -330,10 +326,12 @@ async function determineTasks(
 	return tasksToRun;
 }
 
-async function collectMigrationTasks(migration: Migration, cwd: string) {
+async function collectMigrationTasks(migration: Migration, options: Options) {
 	const allTasks: TaskWithOptions[] = [];
 	const collectOptions: MigrationCollectOptions = {
-		cwd,
+		cwd: options.cwd,
+		listing: options.tasks?.length === 0,
+		files: options.files,
 		tasks: {
 			add: (task, options) => {
 				allTasks.push({ ...task, ...options });

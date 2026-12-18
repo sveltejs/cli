@@ -1417,11 +1417,20 @@ export default config;`
 });
 
 describe('typescript-7 migration setup, collect, and partial runs', () => {
+	async function collectTasks(cwd: string) {
+		const tasks: TaskWithOptions[] = [];
+		await typescript7Migration.collect({
+			cwd,
+			tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
+		});
+		return tasks;
+	}
+
 	test(
 		'checks migration prerequisites against Yarn catalog versions',
 		withTempProject(
 			{
-				'.yarnrc.yml': `catalogs:\n  framework:\n    '@sveltejs/kit': ^2.0.0\n`
+				'.yarnrc.yml': `catalogs:\n  framework:\n    '@sveltejs/kit': npm:^2.0.0\n`
 			},
 			(cwd) => {
 				const required: string[] = [];
@@ -1440,29 +1449,147 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 	);
 
 	test(
-		'updates a Bun workspace catalog alongside the root package dependencies',
+		'requires framework migrations for catalog ranges with a zero minimum',
+		withTempProject(
+			{ 'pnpm-workspace.yaml': `catalog:\n  svelte: '<5'\n  '@sveltejs/kit': '<3'\n` },
+			(cwd) => {
+				const required: string[] = [];
+				typescript7Migration.setup({
+					cwd,
+					pkg: {
+						name: 'app',
+						version: '1.0.0',
+						dependencies: { svelte: 'catalog:', '@sveltejs/kit': 'catalog:' }
+					},
+					requires: (id) => required.push(id)
+				});
+				expect(required).toEqual(['svelte-5', 'sveltekit-3']);
+			}
+		)
+	);
+
+	test(
+		'updates Yarn overrides in the nearest config and inherited entries at the root',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ workspaces: ['packages/*'] }),
+				'yarn.lock': '',
+				'.yarnrc.yml': 'catalog:\n  svelte: 5.54.0\n  typescript: ^6.0.0\n',
+				'packages/.yarnrc.yml': 'catalog:\n  onConflict: extend\n  svelte: 5.58.0\n',
+				'packages/app/package.json': JSON.stringify({
+					devDependencies: { svelte: 'catalog:', typescript: 'catalog:' }
+				})
+			},
+			async (root) => {
+				const cwd = path.join(root, 'packages/app');
+				const tasks = await collectTasks(cwd);
+				expect(tasks[0].catalogUpdates).toHaveLength(2);
+				await runTasks(cwd, tasks);
+				expect(fs.readFileSync(path.join(root, '.yarnrc.yml'), 'utf8')).toBe(
+					'catalog:\n  svelte: 5.54.0\n  typescript: ^7.1.0\n'
+				);
+				expect(fs.readFileSync(path.join(root, 'packages/.yarnrc.yml'), 'utf8')).toBe(
+					'catalog:\n  onConflict: extend\n  svelte: ^5.60.0\n'
+				);
+			}
+		)
+	);
+
+	test(
+		'does not fall back to a shared Yarn entry hidden by a local onConflict wrapper',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({ workspaces: ['app'] }),
+				'.yarnrc.yml': 'catalog:\n  svelte: ^5.52.0\n',
+				'app/package.json': JSON.stringify({ dependencies: { svelte: 'catalog:' } }),
+				'app/.yarnrc.yml': 'catalog:\n  onConflict: reset\n  value:\n    svelte: ^4.0.0\n'
+			},
+			async (root) => {
+				await expect(collectTasks(path.join(root, 'app'))).rejects.toThrow('onConflict');
+			}
+		)
+	);
+
+	test(
+		'keeps the named Yarn default distinct and preserves registry protocols',
 		withTempProject(
 			{
 				'package.json': JSON.stringify({
+					devDependencies: {
+						svelte: 'catalog:default',
+						typescript: 'catalog:',
+						'@sveltejs/kit': 'catalog:'
+					}
+				}),
+				'.yarnrc.yml': `catalog:
+  svelte: 5.55.0
+  typescript: npm:^6.0.0
+  '@sveltejs/kit': npm:^3.5.0
+catalogs:
+  default:
+    svelte: 5.10
+`,
+				'src/hooks.server.ts': 'export const handle = ({ event, resolve }) => resolve(event);'
+			},
+			async (cwd) => {
+				const tasks = await collectTasks(cwd);
+				expect(tasks[0].catalogUpdates?.[0].changes).toContain(
+					'svelte (catalog:default): 5.10 → ^5.60.0'
+				);
+				await runTasks(cwd, tasks);
+				const yaml = fs.readFileSync(path.join(cwd, '.yarnrc.yml'), 'utf8');
+				expect(yaml).toContain('typescript: npm:^7.1.0');
+				expect(yaml).toContain('svelte: 5.55.0');
+				expect(yaml).toContain('default:\n    svelte: ^5.60.0');
+				expect(fs.readFileSync(path.join(cwd, 'src/hooks.server.ts'), 'utf8')).toContain(
+					'@sveltejs/kit/hooks'
+				);
+			}
+		)
+	);
+
+	test(
+		'updates both Bun default maps and root dependencies, not a leftover pnpm catalog',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					packageManager: 'bun@1.4.5',
 					workspaces: {
 						packages: ['apps/*'],
-						catalog: { svelte: '^5.57.0', 'svelte-check': 'beta.1' }
+						catalog: { svelte: '^5.57.0', 'svelte-check': 'beta.1' },
+						catalogs: { default: { typescript: '^6.0.0' } }
 					},
-					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:' }
+					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:', typescript: 'catalog:' }
+				}),
+				'pnpm-workspace.yaml': 'catalog: { svelte: ^5.57.0 }\n'
+			},
+			async (cwd) => {
+				const tasks = await collectTasks(cwd);
+				await runTasks(cwd, tasks);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toMatchObject({
+					workspaces: {
+						catalog: { svelte: '^5.60.0', 'svelte-check': 'beta.1' },
+						catalogs: { default: { typescript: '^7.1.0' } }
+					},
+					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:', typescript: 'catalog:' },
+					devDependencies: { '@sveltejs/ts-content-mapper': '^0.2.0' }
+				});
+			}
+		)
+	);
+
+	test(
+		'does not edit a top-level Bun catalog shadowed by workspace catalogs',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					workspaces: { packages: ['apps/*'], catalog: { typescript: '^6.0.0' } },
+					catalog: { svelte: '^5.52.0' },
+					dependencies: { svelte: 'catalog:' }
 				})
 			},
 			async (cwd) => {
-				const tasks: TaskWithOptions[] = [];
-				await typescript7Migration.collect({
-					cwd,
-					tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
-				});
-				await runTasks(cwd, tasks);
-				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toMatchObject({
-					workspaces: { catalog: { svelte: '^5.60.0', 'svelte-check': 'beta.1' } },
-					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:' },
-					devDependencies: { typescript: '^7.1.0' }
-				});
+				await expect(collectTasks(cwd)).rejects.toThrow('Cannot resolve svelte');
 			}
 		)
 	);
@@ -1471,35 +1598,60 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 		'overrides outdated inherited catalog dependencies only in the app',
 		withTempProject(
 			{
-				'package.json': JSON.stringify({ devDependencies: { typescript: 'catalog:' } }),
-				'pnpm-workspace.yaml': 'packages: [app]\ncatalog:\n  typescript: ^6.0.0\n',
+				'package.json': JSON.stringify({
+					devDependencies: { typescript: 'catalog:', '@sveltejs/kit': 'catalog:' }
+				}),
+				'pnpm-workspace.yaml': `packages: [app]\ncatalog:\n  typescript: ^6.0.0\n  '@sveltejs/kit': ^2.0.0\n`,
 				'app/package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } })
 			},
 			async (root) => {
 				const cwd = path.join(root, 'app');
 				expect([...(await runTasks(cwd, [packageJsonTask]))]).toEqual(['package.json']);
-				expect(
-					JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8')).devDependencies
-						.typescript
-				).toBe('^7.1.0');
+				const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
+				expect(pkg.devDependencies.typescript).toBe('^7.1.0');
+				expect(pkg.devDependencies).not.toHaveProperty('@sveltejs/kit');
 			}
 		)
 	);
 
 	test(
-		'does not update a catalog shared via a YAML anchor',
+		'does not resolve an outer workspace dependency in a nested Yarn project',
 		withTempProject(
 			{
-				'package.json': JSON.stringify({ devDependencies: { svelte: 'catalog:' } }),
-				'pnpm-workspace.yaml': 'catalog: &shared\n  svelte: ^5.50.0\ncatalogs:\n  stable: *shared\n'
+				'package.json': JSON.stringify({ devDependencies: { typescript: 'catalog:tools' } }),
+				'pnpm-workspace.yaml': 'packages: [app]\ncatalogs:\n  tools:\n    typescript: ^7.1.0\n',
+				'example/package.json': JSON.stringify({ devDependencies: { svelte: 'catalog:' } }),
+				'example/yarn.lock': '',
+				'example/.yarnrc.yml': 'catalog:\n  svelte: ^5.55.0\n'
 			},
-			(cwd) => {
-				expect(() => typescript7Migration.collect({ cwd, tasks: { add() {} } })).toThrow(
-					'YAML anchor'
-				);
+			async (root) => {
+				const cwd = path.join(root, 'example');
+				await runTasks(cwd, await collectTasks(cwd));
+				const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
+				expect(pkg.devDependencies.typescript).toBe('^7.1.0');
+				expect(fs.readFileSync(path.join(cwd, '.yarnrc.yml'), 'utf8')).toContain('svelte: ^5.60.0');
 			}
 		)
 	);
+
+	test.each([
+		['invalid YAML', 'catalog:\n  svelte: ^5.50.0\n  svelte: ^5.55.0\n'],
+		['YAML anchor', 'catalog: &shared\n  svelte: ^5.50.0\ncatalogs:\n  stable: *shared\n'],
+		['linked workspace package', 'catalog:\n  svelte: workspace:^5.55.0\n']
+	])('only blocks %s when writing the catalog', async (reason, yaml) => {
+		await withTempProject(
+			{
+				'package.json': JSON.stringify({ devDependencies: { svelte: 'catalog:' } }),
+				'pnpm-workspace.yaml': yaml
+			},
+			(cwd) => {
+				const options = { cwd, tasks: { add() {} } };
+				typescript7Migration.collect({ ...options, listing: true });
+				typescript7Migration.collect({ ...options, files: 'tsconfig.json' });
+				expect(() => typescript7Migration.collect(options)).toThrow(reason);
+			}
+		)();
+	});
 
 	test('throws when neither svelte nor @sveltejs/kit is in package.json', () => {
 		expect(() =>
@@ -1566,11 +1718,7 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				'src/routes/+page.ts': `export function load(event) {\n\treturn { event };\n}\n`
 			},
 			async (cwd) => {
-				const tasks: TaskWithOptions[] = [];
-				await typescript7Migration.collect({
-					cwd,
-					tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
-				});
+				const tasks = await collectTasks(cwd);
 				expect(tasks.map((t) => t.id)).toEqual(['package-json', 'tsconfig']);
 
 				const modified = await runTasks(cwd, tasks);
@@ -1618,11 +1766,7 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				'src/routes/+page.ts': `export function load({ params }) {\n\treturn { slug: params.slug };\n}\n`
 			},
 			async (cwd) => {
-				const tasks: TaskWithOptions[] = [];
-				await typescript7Migration.collect({
-					cwd,
-					tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
-				});
+				const tasks = await collectTasks(cwd);
 				expect(tasks.map((t) => t.id)).toEqual(['package-json', 'tsconfig', 'add-types']);
 
 				const firstRun = await runTasks(cwd, tasks);
