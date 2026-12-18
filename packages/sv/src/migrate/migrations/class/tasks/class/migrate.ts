@@ -33,7 +33,7 @@ export function migrateClassDirectives(content: string): {
 
 	return { code: edits.length ? code + content.slice(offset) : false, migrated };
 
-	function migrate({ type, attributes, start }: Element) {
+	function migrate({ type, name, attributes, start }: Element) {
 		const directives = attributes.filter((attr) => attr.type === 'ClassDirective');
 		if (!directives.length) return;
 
@@ -54,17 +54,47 @@ export function migrateClassDirectives(content: string): {
 			return flag(start, 'resolve overlapping classes before replacing the class: directives');
 		}
 
-		// Combining separately tracked expressions can re-run an await on unrelated updates.
-		const expressions = directives.map((d) => d.expression);
-		if (existing && existing.value !== true) {
-			for (const part of [existing.value].flat()) {
-				if (part.type === 'ExpressionTag') expressions.push(part.expression);
-			}
-		}
-		if (expressions.length > 1 && expressions.some(hasAwait)) {
+		// Dynamic elements also use Svelte's spread attribute handling on the client.
+		const usesSpread =
+			type === 'SvelteElement' || attributes.some((attr) => attr.type === 'SpreadAttribute');
+		// Input defaults force spread handling only on the server. A lone quoted
+		// expression can therefore be stringified on the client but not during SSR.
+		if (
+			name === 'input' &&
+			!usesSpread &&
+			existing &&
+			isQuotedExpression(existing.value) &&
+			attributes.some(
+				(attr) =>
+					attr.type === 'Attribute' &&
+					(attr.name === 'defaultValue' || attr.name === 'defaultChecked')
+			)
+		) {
 			return flag(
 				start,
-				'move awaited class expressions into separate derived values before merging classes'
+				'check how the quoted input class renders on the server and client before merging classes'
+			);
+		}
+
+		const parts = existing && existing.value !== true ? [existing.value].flat() : [];
+		// Escaping backslashes in a JS string changes what source scanners like Tailwind see.
+		if (
+			directives.some((d) => d.name.includes('\\')) ||
+			parts.some((part) => part.type === 'Text' && part.data.includes('\\'))
+		) {
+			return flag(start, 'preserve backslashes in class names for CSS source scanners');
+		}
+
+		// Combining separately tracked expressions can re-run calls on unrelated updates.
+		const expressions = directives.map((d) => d.expression);
+		for (const part of parts) {
+			if (part.type === 'ExpressionTag') expressions.push(part.expression);
+		}
+		const dynamic = expressions.filter((expression) => expression.type !== 'Literal');
+		if (dynamic.length > 1 && dynamic.some(needsSeparateTracking)) {
+			return flag(
+				start,
+				'move calls and awaited class expressions into separate derived values before merging classes'
 			);
 		}
 
@@ -78,9 +108,6 @@ export function migrateClassDirectives(content: string): {
 		});
 
 		const object = `{ ${properties.join(', ')} }`;
-		// Dynamic elements also use Svelte's spread attribute handling on the client.
-		const usesSpread =
-			type === 'SvelteElement' || attributes.some((attr) => attr.type === 'SpreadAttribute');
 		const base = existing && classValue(content, existing.value, usesSpread);
 		const value = base ? `[${base}, ${object}]` : object;
 		const target = existing ?? directives[0];
@@ -113,14 +140,18 @@ export function migrateClassDirectives(content: string): {
 	}
 }
 
-function hasAwait(expression: AstTypes.Expression) {
+function needsSeparateTracking(expression: AstTypes.Expression) {
 	let found = false;
+	function mark(_: AstTypes.Node, { stop }: Walker.Context<AstTypes.Node, null>) {
+		found = true;
+		stop();
+	}
 	Walker.walk<AstTypes.Node, null>(expression, null, {
-		AwaitExpression(_, { stop }) {
-			found = true;
-			stop();
-		},
-		// An await inside a callback isn't part of the template expression.
+		AwaitExpression: mark,
+		CallExpression: mark,
+		TaggedTemplateExpression: mark,
+		// Svelte also memoizes spreads, which can call an iterator.
+		SpreadElement: mark,
 		ArrowFunctionExpression() {},
 		FunctionExpression() {}
 	});
@@ -129,8 +160,8 @@ function hasAwait(expression: AstTypes.Expression) {
 
 function quote(value: string) {
 	// Keep whitespace between utilities visible to source scanners like Tailwind.
-	if (/[\r\n\t]/.test(value)) return '`' + value.replace(/`|\\|\$\{/g, '\\$&') + '`';
-	return /['\\]/.test(value) ? JSON.stringify(value) : `'${value}'`;
+	if (/[\r\n\t]/.test(value)) return '`' + value.replace(/`|\$\{/g, '\\$&') + '`';
+	return value.includes("'") ? JSON.stringify(value) : `'${value}'`;
 }
 
 function expression(content: string, node: SvelteAst.ExpressionTag | SvelteAst.ClassDirective) {
@@ -145,17 +176,16 @@ function expression(content: string, node: SvelteAst.ExpressionTag | SvelteAst.C
 	return node.expression.type === 'SequenceExpression' ? `(${value})` : value;
 }
 
+function isQuotedExpression(
+	value: SvelteAst.Attribute['value']
+): value is [SvelteAst.ExpressionTag] {
+	return Array.isArray(value) && value.length === 1 && value[0].type === 'ExpressionTag';
+}
+
 function classValue(content: string, value: SvelteAst.Attribute['value'], hasSpread: boolean) {
 	if (value === true) return "'true'";
 	// With a spread, Svelte passes a lone quoted expression to clsx without stringifying it.
-	if (
-		hasSpread &&
-		Array.isArray(value) &&
-		value.length === 1 &&
-		value[0].type === 'ExpressionTag'
-	) {
-		value = value[0];
-	}
+	if (hasSpread && isQuotedExpression(value)) value = value[0];
 	if (!Array.isArray(value)) {
 		// At the top level Svelte stringifies booleans and zero, but clsx drops them in arrays.
 		const node = value.expression;

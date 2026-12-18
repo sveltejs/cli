@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { log } from '@clack/prompts';
 import {
 	color,
@@ -6,6 +7,7 @@ import {
 	loadPackageJson,
 	minVersion
 } from '@sveltejs/sv-utils';
+import * as find from 'empathic/find';
 import type { PackageJSON } from '../../core/common.ts';
 import { defineMigration, type Task, type TaskRunOptions } from '../index.ts';
 
@@ -15,7 +17,7 @@ export function defineSvelteMigration(task: Task) {
 		id: task.id,
 		description: task.description,
 		setup: ({ pkg, requires }) => {
-			const svelteVersion = pkg.devDependencies?.svelte ?? pkg.dependencies?.svelte;
+			const svelteVersion = pkg.dependencies?.svelte ?? pkg.devDependencies?.svelte;
 
 			if (!svelteVersion)
 				throw new Error(
@@ -34,23 +36,54 @@ export function defineSvelteMigration(task: Task) {
 }
 
 function isSvelteBelow(range: string, minimum: string) {
-	// A catalog name like `catalog:svelte5` isn't a version, even if it contains digits.
-	if (range.startsWith('catalog:')) return undefined;
-	return isVersionUnsupportedBelow(range, minimum);
+	// Don't coerce digits in paths, catalog names or patch URLs into versions.
+	try {
+		return isVersionUnsupportedBelow(minVersion(range), minimum);
+	} catch {
+		return undefined;
+	}
 }
 
-export function ensureSvelteVersion(
-	{ sv, cwd, dependencyVersion }: TaskRunOptions,
-	minimum: string
+/** Only migrate components governed by the package.json and config we're checking. */
+export function migrateSvelteFiles(
+	{ sv, cwd }: TaskRunOptions,
+	marker: string,
+	minimum: string,
+	migrate: (content: string, filename: string) => { code: string | false; migrated: boolean }
 ) {
+	const skipped = new Set<string>();
+	let migrated = false;
+	sv.files(
+		{ include: '**/*.svelte', where: (content) => content.includes(marker) },
+		(content, file) => {
+			const filename = path.resolve(cwd, file);
+			const manifest = find.up('package.json', { cwd: path.dirname(filename), last: cwd });
+			if (manifest && path.dirname(manifest) !== cwd) {
+				skipped.add(path.dirname(manifest));
+				return false;
+			}
+
+			const result = migrate(content, filename);
+			if (result.migrated) migrated = true;
+			return result.code;
+		}
+	);
+
+	for (const dir of skipped) {
+		log.warn(`Skipped nested package ${dir}. Run the migration separately with --cwd "${dir}".`);
+	}
+	if (!migrated) return;
+
 	const pkg: PackageJSON = loadPackageJson(cwd).data;
-	const svelteVersion = dependencyVersion('svelte');
+	const svelteVersion = pkg.dependencies?.svelte ?? pkg.devDependencies?.svelte;
 	const version = minVersion(minimum);
 	if (svelteVersion) {
 		const unsupported = isSvelteBelow(svelteVersion, minimum);
-		if (unsupported === undefined) {
+		// An explicit workspace range can establish the prerequisite, but must not
+		// be replaced with a registry dependency.
+		if (unsupported === undefined || (unsupported && svelteVersion.startsWith('workspace:'))) {
 			log.warn(
-				`Could not determine the Svelte version from "${svelteVersion}". Check that your project uses Svelte ${version} or newer.`
+				`Could not determine or update the Svelte version from "${svelteVersion}". Check that your project uses Svelte ${version} or newer.`
 			);
 		} else if (unsupported) {
 			if (pkg.dependencies?.svelte) sv.dependency('svelte', minimum);

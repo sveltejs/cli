@@ -34,8 +34,13 @@ test('manual review comments do not add whitespace in preformatted text', () => 
 test.each([
 	'<div class:favorite={await isFavorite()} class:selected></div>',
 	'<div class="item-{await getSize()}" class:selected></div>',
-	'<div class={classes} class:favorite={!(await isHidden())}></div>'
-])('keeps separately tracked async classes for manual review: %s', (input) => {
+	'<div class={classes} class:favorite={!(await isHidden())}></div>',
+	'<div class:red={isRed()} class:active></div>',
+	'<div class="item-{getSize()}" class:selected></div>',
+	String.raw`<div class="before:content-['hello\_world']" class:hidden={false}></div>`,
+	'<input defaultValue="x" class="{classes}" class:active={true}>',
+	'<input type="checkbox" defaultChecked class="{classes}" class:active>'
+])('keeps unsafe class combinations for manual review: %s', (input) => {
 	const { code, migrated } = migrateClassDirectives(input);
 	expect(migrated).toBe(false);
 	expect(code).toContain('@migration-task');
@@ -61,13 +66,29 @@ test.each([
 	expect(migrateClassDirectives(input).code).toBe(expected);
 });
 
+test('requires the Svelte 5 migration for an explicit Svelte 4 workspace range', async () => {
+	const requires = vi.fn();
+	await migration.setup({
+		cwd: '.',
+		pkg: { name: 'test', version: '1.0.0', devDependencies: { svelte: 'workspace:^4.2.0' } },
+		requires
+	});
+	expect(requires).toHaveBeenCalledWith('svelte-5');
+});
+
 test.for([
 	{
 		pkg: { devDependencies: { svelte: '^5.57.3' }, peerDependencies: { svelte: '^5.0.0' } },
 		warning: /peerDependencies\.svelte.*5\.16\.3/
 	},
 	{ pkg: { devDependencies: { svelte: 'catalog:' } }, warning: /catalog:.*5\.16\.3/ },
-	{ pkg: { dependencies: { svelte: 'catalog:svelte4' } }, warning: /catalog:svelte4.*5\.16\.3/ }
+	{ pkg: { dependencies: { svelte: 'catalog:svelte4' } }, warning: /catalog:svelte4.*5\.16\.3/ },
+	{ pkg: { dependencies: { svelte: 'file:../svelte-5' } }, warning: /file:.*5\.16\.3/ },
+	{ pkg: { dependencies: { svelte: 'workspace:^5.0.0' } }, warning: /workspace:.*5\.16\.3/ },
+	{
+		pkg: { devDependencies: { svelte: 'patch:svelte@npm%3A5.61.1#./svelte.patch' } },
+		warning: /patch:.*5\.16\.3/
+	}
 ])(
 	'warns without changing the declared range: $pkg',
 	async ({ pkg, warning }, { onTestFinished }) => {
@@ -88,3 +109,22 @@ test.for([
 		expect(finalize().modifiedFiles).toEqual(new Set(['Widget.svelte']));
 	}
 );
+
+test('skips nested packages and warns once per package', async ({ onTestFinished }) => {
+	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-class-'));
+	onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+	const child = path.join(cwd, 'packages', 'legacy');
+	fs.mkdirSync(path.join(child, 'src'), { recursive: true });
+	fs.writeFileSync(path.join(cwd, 'package.json'), '{"devDependencies":{"svelte":"5.61.1"}}');
+	fs.writeFileSync(path.join(child, 'package.json'), '{"devDependencies":{"svelte":"5.15.0"}}');
+	for (const file of ['Widget.svelte', 'Other.svelte']) {
+		fs.writeFileSync(path.join(child, 'src', file), '<div class:active></div>');
+	}
+	const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
+	const { sv, finalize } = prepareSvApi(workspace);
+	const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+	onTestFinished(() => warn.mockRestore());
+	await classDirectives.run({ ...workspace, sv });
+	expect(finalize().modifiedFiles.size).toBe(0);
+	expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/--cwd .*legacy/));
+});
