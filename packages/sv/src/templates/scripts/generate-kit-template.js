@@ -8,7 +8,7 @@ import { mkdirp } from '../utils.ts';
 /** @import { File, LanguageType } from '../index.ts' */
 /** @import { PackageJSON } from '../../core/common.ts' */
 
-const pkgRoot = path.resolve(import.meta.dirname, '..');
+const pkgRoot = path.resolve(import.meta.dirname, '..', '..', '..');
 
 /** @param {string} content */
 export function strip_typescript(content) {
@@ -91,7 +91,7 @@ function package_variants(pkg, template) {
  * @param {string} dist
  */
 export async function generate_kit_template(dist) {
-	const templates = fs.readdirSync(path.resolve(pkgRoot, 'templates'));
+	const templates = fs.readdirSync(pkgRoot);
 
 	for (const template of templates) {
 		if (template[0] === '.') continue;
@@ -100,7 +100,7 @@ export async function generate_kit_template(dist) {
 		const assets = path.join(dir, 'assets');
 		mkdirp(assets);
 
-		const cwd = path.resolve(pkgRoot, 'templates', template);
+		const cwd = path.resolve(pkgRoot, template);
 
 		const meta_file = path.join(cwd, '.meta.json');
 		if (!fs.existsSync(meta_file)) throw new Error('Template must have a .meta.json file');
@@ -121,7 +121,8 @@ export async function generate_kit_template(dist) {
 			if (name === '.meta.json') continue;
 
 			if (name === 'package.json') {
-				const packagesDir = path.resolve(pkgRoot, '..', '..', '..');
+				// `pkgRoot` is `packages/sv/src`; the workspace's `packages/` dir is two levels up
+				const packagesDir = path.resolve(pkgRoot, '..', '..');
 				const getVersion = (/** @type {string} */ pkgDir) => {
 					const pkgPath = path.join(packagesDir, pkgDir, 'package.json');
 					return JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version;
