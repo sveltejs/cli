@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse, transforms } from '@sveltejs/sv-utils';
 import { defineMigrationTask } from '../../../index.ts';
+import { workspaceSourceGlobs } from '../workspace.ts';
 
 const CONTENT_MAPPER_PACKAGE = '@sveltejs/ts-content-mapper';
 
@@ -27,17 +28,21 @@ export default defineMigrationTask({
 	run: ({ sv, cwd, file, directory, dependencyVersion }) => {
 		if (!file.typeConfig) return;
 
-		const targetConfigs = resolveTargetConfigs(file.typeConfig);
+		const targetConfigs = resolveTargetConfigs(file.typeConfig).filter(
+			(configPath) => !hasSvelteContentMapper(configPath)
+		);
 		if (targetConfigs.length === 0) return;
 
 		const hasTsrs = Boolean(dependencyVersion('tsrs'));
-		const sourceDirectory = path.resolve(cwd, directory.src.replaceAll('\\', '/'));
+		const sourceGlobs = [
+			path.resolve(cwd, directory.src.replaceAll('\\', '/'), '**/*'),
+			...workspaceSourceGlobs(cwd)
+		];
 
 		for (const configPath of targetConfigs) {
-			if (hasSvelteContentMapper(configPath)) continue;
-
-			const relativeSource = path.relative(path.dirname(configPath), sourceDirectory);
-			const srcGlob = path.posix.join(relativeSource.replaceAll('\\', '/'), '**/*');
+			const include = sourceGlobs.map((glob) =>
+				path.relative(path.dirname(configPath), glob).replaceAll('\\', '/')
+			);
 
 			sv.file(
 				// `typeConfig` is resolved by walking up from `cwd`, so it can sit outside the project
@@ -48,7 +53,7 @@ export default defineMigrationTask({
 					const entry: ContentMapperEntry = {
 						package: CONTENT_MAPPER_PACKAGE,
 						...(hasTsrs ? { extensions: ['.svelte'] } : {}),
-						include: [srcGlob]
+						include
 					};
 
 					if (Array.isArray(data.contentMappers)) {
