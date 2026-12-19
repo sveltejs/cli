@@ -4,7 +4,7 @@ import { log } from '@clack/prompts';
 import { color, resolveCommand, transforms } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions } from '../core/options.ts';
-import { dist_dir } from '../create/utils.ts';
+import { dist_dir } from '../templates/utils.ts';
 import { ADDON_IDS } from './ids.ts';
 
 const REGEX_MD = /\.md$/;
