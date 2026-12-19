@@ -29,18 +29,6 @@ export function create({ cwd, ...options }: Options): void {
 	if (options.template !== 'svelte') {
 		finalize_package_json(cwd, options.name);
 	}
-
-	// Files that are not relevant for 'addon' template
-	if (options.template === 'addon') {
-		for (const name of [
-			'svelte.config.js',
-			'svelte.config.ts',
-			'vite.config.js',
-			'vite.config.ts'
-		]) {
-			fs.rmSync(path.join(cwd, name), { force: true });
-		}
-	}
 }
 
 export type TemplateMetadata = { name: TemplateType; title: string; description: string };
