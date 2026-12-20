@@ -1234,6 +1234,27 @@ catalog:
 	);
 
 	test(
+		'keeps mapper includes relative when the workspace is accessed through a symlink',
+		withTempProject(
+			{
+				'repo/package.json': JSON.stringify({ workspaces: ['*'] }),
+				'repo/app/package.json': JSON.stringify({ dependencies: { ui: 'workspace:*' } }),
+				'repo/app/tsconfig.json': '{}',
+				'repo/ui/package.json': JSON.stringify({ name: 'ui' }),
+				'repo/ui/src/Button.svelte': ''
+			},
+			async (cwd) => {
+				const link = path.join(cwd, 'link');
+				fs.symlinkSync(path.join(cwd, 'repo'), link, 'junction');
+				const app = path.join(link, 'app');
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers[0].include).toEqual(['src/**/*', '../ui/src/**/*']);
+			}
+		)
+	);
+
+	test(
 		'resolves local paths relative to each declaring package without a workspace',
 		withTempProject(
 			{

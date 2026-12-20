@@ -34,14 +34,17 @@ export default defineMigrationTask({
 		if (targetConfigs.length === 0) return;
 
 		const hasTsrs = Boolean(dependencyVersion('tsrs'));
+		// Workspace globs use real paths. Use the same base for the app and configs when
+		// the project is reached through a symlink (e.g. /var -> /private/var on macOS).
 		const sourceGlobs = [
-			path.resolve(cwd, directory.src.replaceAll('\\', '/'), '**/*'),
+			path.resolve(fs.realpathSync(cwd), directory.src.replaceAll('\\', '/'), '**/*'),
 			...workspaceSourceGlobs(cwd)
 		];
 
 		for (const configPath of targetConfigs) {
+			const configDir = fs.realpathSync(path.dirname(configPath));
 			const include = sourceGlobs.map((glob) =>
-				path.relative(path.dirname(configPath), glob).replaceAll('\\', '/')
+				path.relative(configDir, glob).replaceAll('\\', '/')
 			);
 
 			sv.file(
