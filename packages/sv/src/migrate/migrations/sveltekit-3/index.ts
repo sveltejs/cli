@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { coerceVersion, color } from '@sveltejs/sv-utils';
-import { usesDependency } from '../../dependencies.ts';
+import { isKitProject } from '../../dependencies.ts';
 import { defineMigration } from '../../index.ts';
 import appState from '../app-state/tasks/app-state.ts';
 import collectMigrationInstructions from './tasks/collect-migration-instructions.ts';
@@ -20,10 +20,10 @@ export default defineMigration({
 	id: 'sveltekit-3',
 	changelog: 'https://svelte.dev/docs/kit/migrating-to-sveltekit-3',
 	description: 'A set of migrations for SvelteKit 3.0',
-	setup: ({ pkg, requires, dependencyVersion }) => {
+	setup: ({ cwd, pkg, requires, dependencyVersion }) => {
 		const kitPackageName = '@sveltejs/kit';
 
-		const kit = usesDependency(pkg, kitPackageName) && dependencyVersion(kitPackageName);
+		const kit = isKitProject(cwd, pkg) && dependencyVersion(kitPackageName);
 		if (!kit)
 			throw new Error(
 				`${color.command(kitPackageName)} is not a dependency of this project - this doesn't look like a SvelteKit project.\n` +

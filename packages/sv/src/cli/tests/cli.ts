@@ -356,7 +356,7 @@ describe('non-interactive stdin', () => {
 			nodeOptions: { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
 		});
 
-	it('overrides inherited Kit peers and tools used by the member, not unrelated tools', async ({
+	it('upgrades inherited dependencies locally for a Kit app using only the Vite plugin', async ({
 		onTestFinished
 	}) => {
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-kit-peers-'));
@@ -378,11 +378,10 @@ describe('non-interactive stdin', () => {
 			})
 		);
 		const manifest = path.join(cwd, 'package.json');
+		fs.writeFileSync(manifest, '{}');
 		fs.writeFileSync(
-			manifest,
-			JSON.stringify({
-				scripts: { package: 'svelte-kit sync && svelte-package --no-types' }
-			})
+			path.join(cwd, 'vite.config.js'),
+			"import { sveltekit } from '@sveltejs/kit/vite'; export default { plugins: [sveltekit()] };"
 		);
 		const result = await runClosedStdin(
 			[
@@ -400,6 +399,7 @@ describe('non-interactive stdin', () => {
 		expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
 			'@sveltejs/kit': '^3.0.0',
 			'@sveltejs/package': '^3.0.0',
+			'svelte-check': '^4.7.5',
 			typescript: '^6.0.0',
 			vite: '^8.4.0',
 			svelte: '^5.57.2'

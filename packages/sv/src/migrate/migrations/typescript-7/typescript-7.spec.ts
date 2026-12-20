@@ -1486,7 +1486,7 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 	);
 
 	test(
-		'overrides inherited TypeScript locally without adding inherited optional packages',
+		'overrides inherited TypeScript locally without turning a Svelte project into a Kit app',
 		withTempProject(
 			{
 				'package.json': JSON.stringify({
@@ -1507,7 +1507,7 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 	);
 
 	test(
-		'overrides outdated workspace tools only in members that run them',
+		'upgrades inherited tools but only annotates members using Kit',
 		withTempProject(
 			{
 				'package.json': JSON.stringify({
@@ -1516,11 +1516,11 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				'pnpm-workspace.yaml': 'packages: [app, lib]\ncatalog:\n  svelte-check: 4.7.5\n',
 				'app/package.json': JSON.stringify({
 					devDependencies: { svelte: '^5.60.0' },
-					scripts: {
-						prepare: 'svelte-kit sync',
-						dev: 'concurrently "vite dev" "svelte-check --watch"'
-					}
+					scripts: { check: 'sv check' }
 				}),
+				'app/vite.config.ts':
+					"import { sveltekit as kit } from '@sveltejs/kit/vite'; export default { plugins: [kit()] };",
+				'lib/svelte.config.js': 'export default {};',
 				'lib/package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } })
 			},
 			async (root) => {
@@ -1534,7 +1534,8 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				await runTasks(lib, libTasks);
 				expect(loadPackageJson(app).data.devDependencies?.['@sveltejs/kit']).toBe('^3.5.0');
 				expect(loadPackageJson(app).data.devDependencies?.['svelte-check']).toBe('^4.8.0');
-				expect(loadPackageJson(lib).data.devDependencies?.['svelte-check']).toBeUndefined();
+				expect(loadPackageJson(lib).data.devDependencies?.['svelte-check']).toBe('^4.8.0');
+				expect((await collectTasks(lib)).map((t) => t.id)).not.toContain('add-types');
 				expect((await createWorkspace({ cwd: root })).dependencyVersion('svelte-check')).toBe(
 					'4.7.5'
 				);
