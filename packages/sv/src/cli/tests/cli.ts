@@ -363,7 +363,13 @@ describe('non-interactive stdin', () => {
 		onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
 		const cwd = path.join(root, 'app');
 		fs.mkdirSync(cwd);
-		fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages: [app]\n');
+		const workspace = path.join(root, 'pnpm-workspace.yaml');
+		const yaml = `packages: [app]
+catalog:
+  '@sveltejs/adapter-node': 5.5.2
+  '@sveltejs/adapter-cloudflare': ^10.0.0
+`;
+		fs.writeFileSync(workspace, yaml);
 		fs.writeFileSync(
 			path.join(root, 'package.json'),
 			JSON.stringify({
@@ -372,13 +378,17 @@ describe('non-interactive stdin', () => {
 					svelte: '5.20.0',
 					typescript: '5.0.0',
 					'@sveltejs/kit': '^2.0.0',
+					'@sveltejs/adapter-node': 'catalog:',
 					'@sveltejs/package': '2.5.8',
 					'svelte-check': '3.0.0'
 				}
 			})
 		);
 		const manifest = path.join(cwd, 'package.json');
-		fs.writeFileSync(manifest, '{}');
+		fs.writeFileSync(
+			manifest,
+			JSON.stringify({ devDependencies: { '@sveltejs/adapter-cloudflare': 'catalog:' } })
+		);
 		fs.writeFileSync(
 			path.join(cwd, 'vite.config.js'),
 			"import { sveltekit } from '@sveltejs/kit/vite'; export default { plugins: [sveltekit()] };"
@@ -389,6 +399,7 @@ describe('non-interactive stdin', () => {
 				'sveltekit-3',
 				'--no-git-check',
 				'--confirm',
+				'--update-catalogs',
 				'--no-install',
 				'--tasks',
 				'imports'
@@ -396,8 +407,11 @@ describe('non-interactive stdin', () => {
 			cwd
 		);
 		expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+		expect(fs.readFileSync(workspace, 'utf8')).toBe(yaml);
 		expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
 			'@sveltejs/kit': '^3.0.0',
+			'@sveltejs/adapter-node': '^6.0.0',
+			'@sveltejs/adapter-cloudflare': 'catalog:',
 			'@sveltejs/package': '^3.0.0',
 			'svelte-check': '^4.7.5',
 			typescript: '^6.0.0',
