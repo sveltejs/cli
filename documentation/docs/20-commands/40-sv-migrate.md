@@ -62,6 +62,12 @@ Declaration tags require Svelte 5.56, so the migration updates `svelte` in your 
 
 Migrates a Svelte 5 or SvelteKit 3 project to TypeScript 7.1 using content mappers. SvelteKit projects also get explicit type annotations for `.ts` and `.js` files (`+page`, `+page.server`, `+layout`, `+layout.server`, `+server`, hooks, and param matchers) that previously relied on automatic type annotations - TypeScript 7 doesn't provide a way anymore to hook into `.ts` and `.js` files. SvelteKit projects on version 2 or earlier must run `sv migrate sveltekit-3` first.
 
+### `package-4`
+
+Upgrades a library from `@sveltejs/package` 3 to 4. If you're not using Svelte 5 yet, run `sv migrate svelte-5` first.
+
+`sveltePreprocess()` handles TypeScript by default. The migration stops if it detects this in a simple configuration. Set `typescript: false` or remove `sveltePreprocess()` first. If you need to transpile TypeScript in components, use `vitePreprocess({ script: true })` instead (see the [migration guide](/docs/kit/packaging#Migrating-from-version-3-to-4)).
+
 ## Legacy migrations
 
 The migrations below run through `svelte-migrate@1`. They remain available so older projects can move forward, but they no longer receive fixes or support for newly discovered code patterns. Commit your project first and carefully review their output.
