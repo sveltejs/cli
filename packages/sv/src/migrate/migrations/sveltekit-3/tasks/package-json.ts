@@ -34,7 +34,10 @@ export default defineMigrationTask({
 		// Adapters track Kit's major, so installed adapters must move to their compatible major too.
 		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
 		for (const name of Object.keys(dependencies)) {
-			if (ADAPTERS[name]) sv.devDependency(name, ADAPTERS[name]);
+			const range = ADAPTERS[name];
+			if (!range) continue;
+			if (pkg.dependencies?.[name]) sv.dependency(name, range);
+			else sv.devDependency(name, range);
 		}
 	}
 });
