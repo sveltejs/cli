@@ -50,6 +50,20 @@ The migration only changes patterns it can identify safely. Review `@migration-t
 
 Migrates `$app/stores` usage to `$app/state` in `.svelte` files. See the [migration guide](/docs/kit/migrating-to-sveltekit-2#SvelteKit-2.12:-$app-stores-deprecated) for more details.
 
+### `class`
+
+Replaces [`class:` directives](../svelte/class) with a single `class` attribute in `.svelte` files, in both legacy and runes mode. For example, `<div class="card" class:active class:disabled={!enabled}>` becomes `<div class={['card', { active, disabled: !enabled }]}>`.
+
+The migration leaves an `@migration-task` comment when a spread could supply the `class` attribute, a directive could remove an existing class, or merging classes could cause a call or `await` expression to run again on unrelated updates. It also flags class names containing backslashes that CSS tools like Tailwind scan in the source. On `<svelte:element>` and inputs with `defaultValue` or `defaultChecked`, it flags quoted class expressions that can render differently on the server and client.
+
+The migration treats a shorthand like `{Class}` as `class`, but flags it for manual review if the element also has another `class` attribute or a spread. Review these shorthands on SVG and MathML elements even when they appear alone: attribute names there are case-sensitive.
+
+Review dynamic class values for overlaps: unlike `class:active`, `{ active: false }` in a class array won't remove `active` from another entry. If you rely on a boolean or `0` becoming a class name, convert it to a string explicitly. Class arrays ignore these values.
+
+To support class objects and arrays on custom elements as well as ordinary elements, the migration updates `svelte` in your `package.json` if it allows a version below 5.16.3. If the version can't be determined (for example, when using a package manager catalog), the migration warns you to check it manually. Both `sv migrate class` and `sv migrate const` check `peerDependencies.svelte` without changing it, even if it's your library's only Svelte dependency. Review the range if you see a warning.
+
+In a monorepo, `sv migrate class` and `sv migrate const` skip nested packages with their own `package.json`. Run the migration in each Svelte package using `--cwd <path>` so it checks the right Svelte version. If the package inherits Svelte from the workspace, the migration warns you when the version needs review instead of adding a local dependency.
+
 ### `const`
 
 Migrates legacy [`{@const ...}`](../svelte/@const) tags to [declaration tags](../svelte/declaration-tags) in `.svelte` files, turning `{@const x = y}` into `{const x = $derived(y)}`.
@@ -71,6 +85,8 @@ The migration removes `typesVersions` from `package.json` because version 4 requ
 Runtime files and declarations now live in separate `src/` and `types/` directories inside the package output. If you list individual files or globs in `package.json`'s `files` field, update them and run `npm pack --dry-run` to check that both directories are published.
 
 `sveltePreprocess()` handles TypeScript by default. The migration stops if it detects this in a simple configuration. Set `typescript: false` or remove `sveltePreprocess()` first. If you need to transpile TypeScript in components, use `vitePreprocess({ script: true })` instead (see the [migration guide](/docs/kit/packaging#Migrating-from-version-3-to-4)).
+
+If your project uses `catalog:` or `catalog:name`, the migration updates the referenced versions in `pnpm-workspace.yaml` (pnpm), `.yarnrc.yml` (Yarn), or the workspace root `package.json` (Bun). It shows the proposed changes and asks for confirmation before writing any files. Other packages using the same entries will also get the new versions. To migrate just one app, give it separate catalog entries or inline versions first.
 
 ## Legacy migrations
 
@@ -119,6 +135,12 @@ Skip the final confirmation prompt before applying the migration. This does not 
 ## Task-based migration options
 
 These options do not apply to legacy migrations. Legacy migrations do not support task or file selection, and manage their own dependency installation behavior.
+
+### `--update-catalogs`
+
+Allow migrations to update shared pnpm, Yarn or Bun catalog entries without prompting. `--confirm` alone does not authorize catalog changes. For non-interactive use, pass both `--confirm` and `--update-catalogs` when catalog changes are needed.
+
+By default, `sv migrate` shows the proposed catalog changes and asks for confirmation before writing them. Declining does not undo edits a task has already made to other files.
 
 ### `--files <glob>`
 

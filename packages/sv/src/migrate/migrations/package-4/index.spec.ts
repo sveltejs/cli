@@ -14,15 +14,17 @@ test.each(['^3.0.0', '^4.2.0', '<5', 'latest', undefined])(
 	'requires Svelte 5 before migrating Svelte %s',
 	(svelte) => {
 		const pkg = { ...library, devDependencies: svelte ? { svelte } : undefined };
-		expect(() => migration.setup({ cwd: '.', pkg, requires: vi.fn() })).toThrow(
-			'sv migrate svelte-5'
-		);
+		expect(() =>
+			migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires: vi.fn() })
+		).toThrow('sv migrate svelte-5');
 	}
 );
 
 test('accepts a library with Svelte 5 as a peer dependency', () => {
 	const pkg = { ...library, peerDependencies: { svelte: '^5.0.0' } };
-	expect(() => migration.setup({ cwd: '.', pkg, requires: vi.fn() })).not.toThrow();
+	expect(() =>
+		migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires: vi.fn() })
+	).not.toThrow();
 });
 
 test('requires the TypeScript migration before upgrading a library using svelte-check', () => {
@@ -31,12 +33,12 @@ test('requires the TypeScript migration before upgrading a library using svelte-
 		...library,
 		devDependencies: { svelte: '^5.0.0', typescript: '^6.0.0', 'svelte-check': '^4.8.1' }
 	};
-	migration.setup({ cwd: '.', pkg, requires });
+	migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires });
 	expect(requires).toHaveBeenCalledWith('typescript-7');
 
 	requires.mockClear();
 	pkg.devDependencies.typescript = '^7.1.0';
-	migration.setup({ cwd: '.', pkg, requires });
+	migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires });
 	expect(requires).not.toHaveBeenCalled();
 });
 
@@ -45,7 +47,7 @@ function setupWithConfig(source: string, file = 'svelte.config.js') {
 	onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
 	fs.writeFileSync(path.join(cwd, file), source);
 	const pkg = { ...library, devDependencies: { svelte: '^5.0.0' } };
-	return () => migration.setup({ cwd, pkg, requires: vi.fn() });
+	return () => migration.setup({ cwd, dependencyVersion: () => undefined, pkg, requires: vi.fn() });
 }
 
 test.each([
@@ -102,5 +104,7 @@ test.each([
 
 test('rejects projects without @sveltejs/package', () => {
 	const pkg = { ...library, dependencies: { svelte: '^5.0.0' } };
-	expect(() => migration.setup({ cwd: '.', pkg, requires: vi.fn() })).toThrow('@sveltejs/package');
+	expect(() =>
+		migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires: vi.fn() })
+	).toThrow('@sveltejs/package');
 });
