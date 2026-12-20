@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { type Package } from '@sveltejs/sv-utils';
+import { loadPackageJson, type Package } from '@sveltejs/sv-utils';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { prepareSvApi } from '../../../core/engine.ts';
 import { createWorkspace } from '../../../core/workspace.ts';
@@ -54,7 +54,7 @@ function tempDir() {
 	return cwd;
 }
 
-test('defers entry point edits until catalog updates are confirmed', async () => {
+test('defers entry point edits until confirmation and migrates other members of the same catalog', async () => {
 	const cwd = tempDir();
 	const pkg = {
 		...library,
@@ -72,9 +72,13 @@ test('defers entry point edits until catalog updates are confirmed', async () =>
   typescript: ^6.0.0
 `
 	);
-	async function run(confirm: boolean) {
-		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
-		await migration.setup({ ...workspace, pkg, requires: vi.fn() });
+	async function run(confirm: boolean, directory = cwd) {
+		const workspace = await createWorkspace({ cwd: directory, packageManager: 'pnpm' });
+		await migration.setup({
+			...workspace,
+			pkg: loadPackageJson(directory).data,
+			requires: vi.fn()
+		});
 		const { sv, finalize } = prepareSvApi(workspace, {
 			deferWrites: packageJson.deferWrites,
 			confirmCatalogUpdates: () => confirm
@@ -95,6 +99,33 @@ test('defers entry point edits until catalog updates are confirmed', async () =>
 	const migrated = fs.readFileSync(manifest, 'utf8');
 	await run(false);
 	expect(fs.readFileSync(manifest, 'utf8')).toBe(migrated);
+
+	// The catalog is already on v4, but another member still uses the flat layout.
+	const member = path.join(cwd, 'member');
+	const file = path.join(member, 'package.json');
+	for (const dir of ['types', 'src']) {
+		const input = path.join(member, 'src/lib', dir);
+		fs.mkdirSync(input, { recursive: true });
+		fs.writeFileSync(path.join(input, 'index.ts'), 'export const value = 1;');
+	}
+	fs.writeFileSync(
+		file,
+		JSON.stringify({
+			...pkg,
+			exports: {
+				'./options': { types: './dist/types/index.d.ts', default: './dist/types/index.js' },
+				'./helper': './dist/src/index.js'
+			}
+		})
+	);
+	await run(false, member);
+	const result = fs.readFileSync(file, 'utf8');
+	expect(JSON.parse(result).exports).toEqual({
+		'./options': { types: './dist/types/types/index.d.ts', default: './dist/src/types/index.js' },
+		'./helper': { types: './dist/types/src/index.d.ts', default: './dist/src/src/index.js' }
+	});
+	await run(false, member);
+	expect(fs.readFileSync(file, 'utf8')).toBe(result);
 });
 
 test('accepts a workspace member that already migrated using inherited TypeScript dependencies', async () => {

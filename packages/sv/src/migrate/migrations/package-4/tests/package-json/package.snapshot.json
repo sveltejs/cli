@@ -33,6 +33,12 @@
 			"default": "./dist/src/types/options.js"
 		},
 		"./post.css": "./dist/post.css",
+		"./themes/*": "./dist/themes/*.css",
+		"./scripts/*": {
+			"types": "./dist/types/scripts/*.d.ts",
+			"default": "./dist/scripts/*.js"
+		},
+		"./styles/*": "./dist/src/*.css",
 		"./raw/*": {
 			"types": "./dist/types/*",
 			"default": "./dist/src/*"
@@ -41,6 +47,10 @@
 		"./components-raw/*": { "types": "./dist/types/components/*.d.ts", "svelte": {
 			"types": "./dist/types/components/*",
 			"default": "./dist/src/components/*"
+		} },
+		"./stores-raw/*": { "types": "./dist/types/stores/*.d.ts", "default": {
+			"types": "./dist/types/stores/*",
+			"default": "./dist/src/stores/*"
 		} },
 		"./nested": { "import": { "types": "./dist/types/bar.d.ts", "default": "./dist/src/bar.js" }, "require": null },
 		"./esm-module": {
