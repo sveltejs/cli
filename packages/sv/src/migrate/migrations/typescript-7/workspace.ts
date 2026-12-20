@@ -3,7 +3,15 @@ import path from 'node:path';
 import { loadPackageJson, parse, type Package } from '@sveltejs/sv-utils';
 import { findWorkspaceRoot } from '../../../core/workspace.ts';
 
-type LocalPackage = { directory: string; pkg: Package };
+type LocalPackage = {
+	directory: string;
+	pkg: Package & { optionalDependencies?: Record<string, string> };
+	installed?: string;
+};
+
+// pnpm copies file: dependencies into the virtual store. Match the local package
+// without baking the encoded path or peer dependency versions into the config.
+const pnpmFile = /@file\+[^/\\]+(?=[/\\]node_modules[/\\])/;
 
 function readPackage(directory: string): LocalPackage | undefined {
 	try {
@@ -17,7 +25,7 @@ function readPackage(directory: string): LocalPackage | undefined {
 }
 
 function resolveDependency(
-	directory: string,
+	parent: LocalPackage,
 	name: string,
 	spec: string,
 	packages: Map<string, LocalPackage>
@@ -26,7 +34,23 @@ function resolveDependency(
 	const target = workspace ? spec.slice('workspace:'.length) : spec;
 	const localPath = target.replace(/^(file|link):/, '');
 	if (localPath !== target || /^\.{1,2}[/\\]/.test(localPath)) {
-		return readPackage(path.resolve(directory, localPath));
+		const dependency = readPackage(path.resolve(parent.directory, localPath));
+		if (dependency && !target.startsWith('link:')) {
+			try {
+				// In the virtual store, pnpm links a package's dependencies alongside it.
+				const base = parent.installed
+					? parent.installed.slice(
+							0,
+							parent.installed.lastIndexOf(`${path.sep}node_modules${path.sep}`)
+						)
+					: parent.directory;
+				const installed = fs.realpathSync(path.join(base, 'node_modules', name));
+				if (pnpmFile.test(installed)) dependency.installed = installed;
+			} catch {
+				// Dependencies might not have been installed yet.
+			}
+		}
+		return dependency;
 	}
 
 	// pnpm aliases, e.g. "ui": "workspace:@org/components@*".
@@ -57,7 +81,8 @@ function workspacePatterns(root: string): string[] {
 
 function workspacePackages(root: string): Map<string, LocalPackage> {
 	const packages = new Map<string, LocalPackage>();
-	const include: string[] = [];
+	// pnpm always includes the workspace root, regardless of the package patterns.
+	const include = fs.existsSync(path.join(root, 'pnpm-workspace.yaml')) ? ['package.json'] : [];
 	const exclude = ['**/node_modules/**'];
 	for (const pattern of workspacePatterns(root)) {
 		if (typeof pattern !== 'string') continue;
@@ -73,33 +98,66 @@ function workspacePackages(root: string): Map<string, LocalPackage> {
 	return packages;
 }
 
+// Only widen a directory to **/* if it contains no nested packages or node_modules.
+// Otherwise a parent library could end up mapping its entire demo app, dependencies included.
+function sourceGlobs(directory: string, root = true): { globs: string[]; canGlob: boolean } {
+	let entries: fs.Dirent[];
+	try {
+		entries = fs.readdirSync(directory, { withFileTypes: true });
+	} catch {
+		// Don't widen a glob across a directory we couldn't inspect.
+		return { globs: [], canGlob: false };
+	}
+	if (!root && entries.some((entry) => entry.name === 'package.json')) {
+		return { globs: [], canGlob: false };
+	}
+
+	const globs: string[] = [];
+	let canGlob = !root;
+	for (const entry of entries) {
+		const name = entry.name;
+		if (name.startsWith('.') || (root && (name === 'dist' || name === 'build'))) continue;
+		if (name === 'node_modules') {
+			canGlob = false;
+			continue;
+		}
+		const file = path.join(directory, name);
+		if (entry.isDirectory()) {
+			const child = sourceGlobs(file, false);
+			globs.push(...child.globs);
+			if (!child.canGlob) canGlob = false;
+		} else if (/\.svelte(?:\.[jt]s)?$/.test(name)) {
+			globs.push(file);
+		}
+	}
+	if (canGlob && globs.length) return { globs: [path.join(directory, '**/*')], canGlob };
+	return { globs, canGlob };
+}
+
 export function workspaceSourceGlobs(cwd: string): string[] {
 	const app = readPackage(cwd);
 	if (!app) return [];
 
 	const packages = workspacePackages(findWorkspaceRoot(cwd));
-	const dependencies = new Map([[app.directory, app.pkg]]);
+	const dependencies = new Map([[app.directory, app]]);
+	const directories = new Set<string>();
 	// Map iteration visits newly added dependencies, once per directory even through aliases or cycles.
-	for (const [directory, pkg] of dependencies) {
-		for (const [name, spec] of Object.entries({ ...pkg.devDependencies, ...pkg.dependencies })) {
+	for (const parent of dependencies.values()) {
+		const { pkg } = parent;
+		const specs = { ...pkg.devDependencies, ...pkg.dependencies, ...pkg.optionalDependencies };
+		for (const [name, spec] of Object.entries(specs)) {
 			if (typeof spec !== 'string') continue;
-			const dependency = resolveDependency(directory, name, spec, packages);
-			if (dependency) dependencies.set(dependency.directory, dependency.pkg);
+			const dependency = resolveDependency(parent, name, spec, packages);
+			if (!dependency || dependency.directory === app.directory) continue;
+			dependencies.set(dependency.installed ?? dependency.directory, dependency);
+			directories.add(dependency.directory);
+			if (dependency.installed) directories.add(dependency.installed);
 		}
 	}
 
 	const globs = new Set<string>();
-	for (const directory of dependencies.keys()) {
-		if (directory === app.directory) continue;
-		// Never glob the entire package: that would also map files in its node_modules.
-		const files = fs.globSync('**/*.svelte{,.js,.ts}', {
-			cwd: directory,
-			exclude: ['**/node_modules/**', 'dist/**', 'build/**']
-		});
-		for (const file of files) {
-			const [first, child] = file.split(path.sep);
-			globs.add(path.join(directory, first, child ? '**/*' : ''));
-		}
+	for (const directory of directories) {
+		for (const glob of sourceGlobs(directory).globs) globs.add(glob.replace(pnpmFile, '@file+*'));
 	}
 	return [...globs].sort();
 }
