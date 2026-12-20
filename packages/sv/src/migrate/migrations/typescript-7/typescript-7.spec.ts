@@ -1238,7 +1238,7 @@ catalog:
 	);
 
 	test(
-		'keeps mapper includes relative when the workspace is accessed through a symlink',
+		'keeps mapper includes relative when the app is accessed through a symlink',
 		withTempProject(
 			{
 				'repo/package.json': JSON.stringify({ workspaces: ['*'] }),
@@ -1248,9 +1248,8 @@ catalog:
 				'repo/ui/src/Button.svelte': ''
 			},
 			async (cwd) => {
-				const link = path.join(cwd, 'link');
-				fs.symlinkSync(path.join(cwd, 'repo'), link, 'junction');
-				const app = path.join(link, 'app');
+				const app = path.join(cwd, 'link');
+				fs.symlinkSync(path.join(cwd, 'repo/app'), app, 'junction');
 				await runTasks(app, [tsconfigTask]);
 				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
 				expect(config.contentMappers[0].include).toEqual(['src/**/*', '../ui/src/**/*']);
@@ -1324,17 +1323,42 @@ catalog:
 	);
 
 	test(
-		'includes pnpm file dependencies at their installed path without pinning peer versions',
+		'anticipates the pnpm store path for a local file dependency before installation',
 		withTempProject(
 			{
 				'app/package.json': JSON.stringify({ dependencies: { ui: 'file:../ui' } }),
+				'app/pnpm-lock.yaml': 'lockfileVersion: 9.0',
+				'app/tsconfig.json': '{}',
+				'ui/package.json': JSON.stringify({ name: '@org/ui' }),
+				'ui/src/Button.svelte': ''
+			},
+			async (cwd) => {
+				const app = path.join(cwd, 'app');
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers[0].include).toEqual([
+					'src/**/*',
+					'node_modules/.pnpm/@org+ui@file+*/node_modules/@org/ui/src/**/*',
+					'../ui/src/**/*'
+				]);
+			}
+		)
+	);
+
+	test(
+		'includes injected workspace aliases and their transitive file dependencies',
+		withTempProject(
+			{
+				'pnpm-workspace.yaml': 'packages: ["app", "ui"]',
+				'app/package.json': JSON.stringify({ dependencies: { button: 'workspace:ui@*' } }),
 				'app/tsconfig.json': '{}',
 				'ui/package.json': JSON.stringify({ name: 'ui', dependencies: { icons: 'file:../icons' } }),
 				'ui/src/Button.svelte': '',
 				'icons/package.json': JSON.stringify({ name: 'icons' }),
 				'icons/src/Icon.svelte': '',
 				'app/node_modules/.pnpm/ui@file+..+ui_svelte@5.60.0/node_modules/ui/src/Button.svelte': '',
-				'app/node_modules/.pnpm/icons@file+..+icons/node_modules/icons/src/Icon.svelte': ''
+				// The next install will replace this stale copy with the current sources in src/.
+				'app/node_modules/.pnpm/icons@file+..+icons/node_modules/icons/lib/Icon.svelte': ''
 			},
 			async (cwd) => {
 				const app = path.join(cwd, 'app');
@@ -1342,7 +1366,7 @@ catalog:
 					app,
 					'node_modules/.pnpm/ui@file+..+ui_svelte@5.60.0/node_modules/ui'
 				);
-				fs.symlinkSync(installed, path.join(app, 'node_modules/ui'), 'junction');
+				fs.symlinkSync(installed, path.join(app, 'node_modules/button'), 'junction');
 				fs.symlinkSync(
 					path.join(app, 'node_modules/.pnpm/icons@file+..+icons/node_modules/icons'),
 					path.join(installed, '../icons'),

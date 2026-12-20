@@ -5,7 +5,11 @@ import { findWorkspaceRoot } from '../../../core/workspace.ts';
 
 type LocalPackage = {
 	directory: string;
-	pkg: Package & { optionalDependencies?: Record<string, string> };
+	pkg: Package & {
+		optionalDependencies?: Record<string, string>;
+		dependenciesMeta?: Record<string, { injected?: boolean }>;
+		packageManager?: string;
+	};
 	installed?: string;
 };
 
@@ -34,23 +38,7 @@ function resolveDependency(
 	const target = workspace ? spec.slice('workspace:'.length) : spec;
 	const localPath = target.replace(/^(file|link):/, '');
 	if (localPath !== target || /^\.{1,2}[/\\]/.test(localPath)) {
-		const dependency = readPackage(path.resolve(parent.directory, localPath));
-		if (dependency && !target.startsWith('link:')) {
-			try {
-				// In the virtual store, pnpm links a package's dependencies alongside it.
-				const base = parent.installed
-					? parent.installed.slice(
-							0,
-							parent.installed.lastIndexOf(`${path.sep}node_modules${path.sep}`)
-						)
-					: parent.directory;
-				const installed = fs.realpathSync(path.join(base, 'node_modules', name));
-				if (pnpmFile.test(installed)) dependency.installed = installed;
-			} catch {
-				// Dependencies might not have been installed yet.
-			}
-		}
-		return dependency;
+		return readPackage(path.resolve(parent.directory, localPath));
 	}
 
 	// pnpm aliases, e.g. "ui": "workspace:@org/components@*".
@@ -62,14 +50,20 @@ function resolveDependency(
 	return packages.get(name);
 }
 
-function workspacePatterns(root: string): string[] {
-	const yaml = path.join(root, 'pnpm-workspace.yaml');
-	if (fs.existsSync(yaml)) {
-		const { data } = parse.yaml(fs.readFileSync(yaml, 'utf8'));
-		const packages = data.get('packages') as { items?: Array<{ value: string }> } | undefined;
-		if (Array.isArray(packages?.items)) return packages.items.map((item) => item.value);
+function installedCopy(parent: LocalPackage, name: string): string | undefined {
+	// In the virtual store, pnpm links a package's dependencies alongside it.
+	const base = parent.installed
+		? parent.installed.slice(0, parent.installed.lastIndexOf(`${path.sep}node_modules${path.sep}`))
+		: parent.directory;
+	try {
+		const installed = fs.realpathSync(path.join(base, 'node_modules', name));
+		if (pnpmFile.test(installed)) return installed;
+	} catch {
+		// The migration runs before installing dependencies.
 	}
+}
 
+function packageJsonPatterns(root: string): string[] {
 	if (!fs.existsSync(path.join(root, 'package.json'))) return [];
 	const workspaces = loadPackageJson(root).data.workspaces as
 		| string[]
@@ -79,23 +73,39 @@ function workspacePatterns(root: string): string[] {
 	return Array.isArray(packages) ? packages : [];
 }
 
-function workspacePackages(root: string): Map<string, LocalPackage> {
+function readWorkspace(app: LocalPackage) {
+	const root = findWorkspaceRoot(app.directory);
+	const yaml = path.join(root, 'pnpm-workspace.yaml');
+	const pnpm = fs.existsSync(yaml) ? parse.yaml(fs.readFileSync(yaml, 'utf8')).data : undefined;
+	const patterns = pnpm?.get('packages') as { items?: Array<{ value: string }> } | undefined;
 	const packages = new Map<string, LocalPackage>();
 	// pnpm always includes the workspace root, regardless of the package patterns.
-	const include = fs.existsSync(path.join(root, 'pnpm-workspace.yaml')) ? ['package.json'] : [];
+	const include = pnpm ? ['package.json'] : [];
 	const exclude = ['**/node_modules/**'];
-	for (const pattern of workspacePatterns(root)) {
+	for (const pattern of patterns?.items?.map((item) => item.value) ?? packageJsonPatterns(root)) {
 		if (typeof pattern !== 'string') continue;
 		if (pattern.startsWith('!')) exclude.push(path.posix.join(pattern.slice(1), 'package.json'));
 		else include.push(path.posix.join(pattern, 'package.json'));
 	}
-	if (!include.length) return packages;
-
-	for (const file of fs.globSync(include, { cwd: root, exclude })) {
-		const member = readPackage(path.resolve(root, path.dirname(file)));
-		if (member?.pkg.name) packages.set(member.pkg.name, member);
+	if (include.length) {
+		for (const file of fs.globSync(include, { cwd: root, exclude })) {
+			const member = readPackage(path.resolve(root, path.dirname(file)));
+			if (member?.pkg.name) packages.set(member.pkg.name, member);
+		}
 	}
-	return packages;
+
+	const isPnpm =
+		pnpm ||
+		fs.existsSync(path.join(root, 'pnpm-lock.yaml')) ||
+		app.pkg.packageManager?.startsWith('pnpm@');
+	const store = pnpm?.get('virtualStoreDir');
+	return {
+		packages,
+		inject: pnpm?.get('injectWorkspacePackages') === true,
+		store: isPnpm
+			? path.resolve(root, typeof store === 'string' ? store : 'node_modules/.pnpm')
+			: undefined
+	};
 }
 
 // Only widen a directory to **/* if it contains no nested packages or node_modules.
@@ -138,9 +148,9 @@ export function workspaceSourceGlobs(cwd: string): string[] {
 	const app = readPackage(cwd);
 	if (!app) return [];
 
-	const packages = workspacePackages(findWorkspaceRoot(cwd));
+	const { packages, inject, store } = readWorkspace(app);
 	const dependencies = new Map([[app.directory, app]]);
-	const directories = new Set<string>();
+	const copiesBySource = new Map<string, Set<string>>();
 	// Map iteration visits newly added dependencies, once per directory even through aliases or cycles.
 	for (const parent of dependencies.values()) {
 		const { pkg } = parent;
@@ -149,15 +159,31 @@ export function workspaceSourceGlobs(cwd: string): string[] {
 			if (typeof spec !== 'string') continue;
 			const dependency = resolveDependency(parent, name, spec, packages);
 			if (!dependency || dependency.directory === app.directory) continue;
-			dependencies.set(dependency.installed ?? dependency.directory, dependency);
-			directories.add(dependency.directory);
-			if (dependency.installed) directories.add(dependency.installed);
+			const installed = installedCopy(parent, name);
+			dependencies.set(installed ?? dependency.directory, { ...dependency, installed });
+
+			const copies = copiesBySource.get(dependency.directory) ?? new Set<string>();
+			copiesBySource.set(dependency.directory, copies);
+			if (installed) {
+				copies.add(installed.replace(pnpmFile, '@file+*'));
+			} else if (
+				store &&
+				(spec.startsWith('file:') || inject || pkg.dependenciesMeta?.[name]?.injected)
+			) {
+				// On a clean checkout mirror the source globs under the expected virtual-store path.
+				const target = dependency.pkg.name || name;
+				copies.add(path.join(store, `${target.replace('/', '+')}@file+*`, 'node_modules', target));
+			}
 		}
 	}
 
 	const globs = new Set<string>();
-	for (const directory of directories) {
-		for (const glob of sourceGlobs(directory).globs) globs.add(glob.replace(pnpmFile, '@file+*'));
+	// Inspect each source once. Installed copies can be stale until the post-migration install.
+	for (const [directory, copies] of copiesBySource) {
+		for (const glob of sourceGlobs(directory).globs) {
+			globs.add(glob);
+			for (const copy of copies) globs.add(path.join(copy, path.relative(directory, glob)));
+		}
 	}
 	return [...globs].sort();
 }
