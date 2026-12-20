@@ -405,6 +405,7 @@ async function applyTasks(options: Options, tasks: TaskWithOptions[], legacyMigr
 			const { sv, finalize } = prepareSvApi(workspace, {
 				executeOutputPrefix: `${task.id}:`,
 				filesFilter: options.files,
+				deferWrites: task.deferWrites,
 				confirmCatalogUpdates: async (update) => {
 					clear();
 					try {

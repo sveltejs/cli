@@ -225,6 +225,7 @@ export async function runCommand(action: MaybePromise): Promise<void> {
 			p.log.message();
 		}
 		p.cancel('Operation failed.');
+		process.exitCode = 1;
 	}
 }
 

@@ -31,6 +31,8 @@ export type TaskOptions = {
 };
 
 export type Task = {
+	/** Hold file edits until dependency updates have been confirmed. */
+	deferWrites?: boolean;
 	id: string;
 	description: string;
 	run: (options: TaskRunOptions) => Promise<void> | void;

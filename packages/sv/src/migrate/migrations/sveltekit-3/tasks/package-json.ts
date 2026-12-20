@@ -1,11 +1,14 @@
 import { isVersionUnsupportedBelow, loadPackageJson } from '@sveltejs/sv-utils';
 import { defineMigrationTask } from '../../../index.ts';
 
-// Only touched when already installed, never added.
-const KIT3_MIN_VERSIONS = {
+const REQUIRED_PEERS = {
 	vite: '^8.4.0',
 	'@sveltejs/vite-plugin-svelte': '^7.0.0',
-	svelte: '^5.57.2',
+	svelte: '^5.57.2'
+};
+
+const KIT3_MIN_VERSIONS = {
+	...REQUIRED_PEERS,
 	'@sveltejs/package': '^3.0.0',
 	'svelte-check': '^4.7.5',
 	typescript: '^6.0.0'
@@ -29,9 +32,14 @@ export default defineMigrationTask({
 		const { data: pkg } = loadPackageJson(cwd);
 		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
 		for (const [name, range] of Object.entries(KIT3_MIN_VERSIONS)) {
-			if (!dependencies[name]) continue;
+			// Kit's peers may be provided by the workspace root. Override outdated ones
+			// locally, but don't pull unrelated tooling into this package.
+			if (!dependencies[name] && !(name in REQUIRED_PEERS)) continue;
 			const current = dependencyVersion(name);
-			if (current && isVersionUnsupportedBelow(current, range)) sv.devDependency(name, range);
+			if (current && isVersionUnsupportedBelow(current, range)) {
+				if (pkg.dependencies?.[name]) sv.dependency(name, range);
+				else sv.devDependency(name, range);
+			}
 		}
 
 		// Adapters track Kit's major, so installed adapters must move to their compatible major too.

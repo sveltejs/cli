@@ -16,7 +16,7 @@ import { defineMigrationTask } from '../../../index.ts';
 const CONTENT_MAPPER_PACKAGE = '@sveltejs/ts-content-mapper';
 const CONTENT_MAPPER_MIN_VERSION = '^0.2.0';
 const TYPESCRIPT_MIN_VERSION = '^7.1.0';
-export const NATIVE_TS_PACKAGES = ['@typescript/native-preview', '@typescript/native'] as const;
+const NATIVE_TS_PACKAGES = ['@typescript/native-preview', '@typescript/native'] as const;
 
 // Only bumped when already installed, never added.
 const OPTIONAL_MIN_VERSIONS = {
@@ -37,80 +37,66 @@ const SOURCE_FILE_EXCLUDES = [
 	'**/*.actual.*'
 ];
 
-// Keep the import scan local to this migration run. Only remove unused native packages
-// after the dependency updates have been finalized successfully.
-export function createPackageJsonTasks() {
-	let unusedNativePackages: string[] = [];
+export default defineMigrationTask({
+	deferWrites: true,
+	id: 'package-json',
+	description: 'Update package.json dependencies for TypeScript 7',
+	run: ({ sv, cwd, dependencyVersion }) => {
+		const { data: pkg } = loadPackageJson(cwd);
+		const setDependency = (name: string, range: string) => {
+			if (pkg.dependencies?.[name]) sv.dependency(name, range);
+			else sv.devDependency(name, range);
+		};
 
-	const packageJson = defineMigrationTask({
-		id: 'package-json',
-		description: 'Update package.json dependencies for TypeScript 7',
-		run: ({ sv, cwd, dependencyVersion }) => {
-			const { data: pkg } = loadPackageJson(cwd);
-			const setDependency = (name: string, range: string) => {
-				if (pkg.dependencies?.[name]) sv.dependency(name, range);
-				else sv.devDependency(name, range);
-			};
-
-			// tsconfig also needs to know about tsrs, even when TypeScript is already installed.
-			const tsrs = dependencyVersion('tsrs');
-			const typescript = dependencyVersion('typescript');
-			const mapper = dependencyVersion(CONTENT_MAPPER_PACKAGE);
-			if (!mapper || isVersionUnsupportedBelow(mapper, CONTENT_MAPPER_MIN_VERSION)) {
-				setDependency(CONTENT_MAPPER_PACKAGE, CONTENT_MAPPER_MIN_VERSION);
-			}
-
-			for (const [name, range] of Object.entries(OPTIONAL_MIN_VERSIONS)) {
-				if (!pkg.dependencies?.[name] && !pkg.devDependencies?.[name]) continue;
-				const current = dependencyVersion(name);
-				if (current && isVersionUnsupportedBelow(current, range)) setDependency(name, range);
-			}
-
-			const nativePackages = NATIVE_TS_PACKAGES.filter(
-				(name) => pkg.devDependencies?.[name] || pkg.dependencies?.[name]
-			);
-			unusedNativePackages = findUnusedNativePackages(cwd, nativePackages);
-			const keepsNativeAlias =
-				nativePackages.includes('@typescript/native') &&
-				!unusedNativePackages.includes('@typescript/native');
-			if (
-				typescript
-					? isVersionUnsupportedBelow(typescript, TYPESCRIPT_MIN_VERSION)
-					: !tsrs && !keepsNativeAlias
-			) {
-				setDependency('typescript', TYPESCRIPT_MIN_VERSION);
-			}
+		// tsconfig also needs to know about tsrs, even when TypeScript is already installed.
+		const tsrs = dependencyVersion('tsrs');
+		const typescript = dependencyVersion('typescript');
+		const mapper = dependencyVersion(CONTENT_MAPPER_PACKAGE);
+		if (!mapper || isVersionUnsupportedBelow(mapper, CONTENT_MAPPER_MIN_VERSION)) {
+			setDependency(CONTENT_MAPPER_PACKAGE, CONTENT_MAPPER_MIN_VERSION);
 		}
-	});
 
-	const removeNative = defineMigrationTask({
-		id: 'remove-native',
-		description: 'Remove unused native TypeScript packages and obsolete svelte-check flags',
-		run: ({ sv }) => {
-			if (!unusedNativePackages.length) return;
-			sv.file(
-				'package.json',
-				transforms.json<Package>(({ data }) => {
-					for (const name of unusedNativePackages) {
-						delete data.devDependencies?.[name];
-						delete data.dependencies?.[name];
-					}
-					if (data.scripts) {
-						for (const [name, command] of Object.entries(data.scripts)) {
-							if (typeof command === 'string') {
-								data.scripts[name] = stripTsgoFlagsFromSvelteCheck(command);
-							}
+		for (const [name, range] of Object.entries(OPTIONAL_MIN_VERSIONS)) {
+			// An app can inherit Svelte from its workspace, but not every member is a Kit app.
+			if (name !== 'svelte' && !pkg.dependencies?.[name] && !pkg.devDependencies?.[name]) continue;
+			const current = dependencyVersion(name);
+			if (current && isVersionUnsupportedBelow(current, range)) setDependency(name, range);
+		}
+
+		const nativePackages = NATIVE_TS_PACKAGES.filter(
+			(name) => pkg.devDependencies?.[name] || pkg.dependencies?.[name]
+		);
+		const unusedNativePackages = findUnusedNativePackages(cwd, nativePackages);
+		const keepsNativeAlias =
+			nativePackages.includes('@typescript/native') &&
+			!unusedNativePackages.includes('@typescript/native');
+		if (
+			typescript
+				? isVersionUnsupportedBelow(typescript, TYPESCRIPT_MIN_VERSION)
+				: !tsrs && !keepsNativeAlias
+		) {
+			setDependency('typescript', TYPESCRIPT_MIN_VERSION);
+		}
+
+		if (!unusedNativePackages.length) return;
+		sv.file(
+			'package.json',
+			transforms.json<Package>(({ data }) => {
+				for (const name of unusedNativePackages) {
+					delete data.devDependencies?.[name];
+					delete data.dependencies?.[name];
+				}
+				if (data.scripts) {
+					for (const [name, command] of Object.entries(data.scripts)) {
+						if (typeof command === 'string') {
+							data.scripts[name] = stripTsgoFlagsFromSvelteCheck(command);
 						}
 					}
-				})
-			);
-		}
-	});
-
-	return { packageJson, removeNative };
-}
-
-export default createPackageJsonTasks().packageJson;
+				}
+			})
+		);
+	}
+});
 
 /**
  * Strips `--tsgo` and `--tsgo-experimental-api` flags from `svelte-check` invocations

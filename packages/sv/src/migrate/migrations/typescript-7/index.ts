@@ -1,7 +1,7 @@
 import { coerceVersion, color, loadPackageJson } from '@sveltejs/sv-utils';
 import { defineMigration } from '../../index.ts';
 import addTypes from './tasks/add-types.ts';
-import { createPackageJsonTasks, NATIVE_TS_PACKAGES } from './tasks/package-json.ts';
+import packageJson from './tasks/package-json.ts';
 import tsconfig from './tasks/tsconfig.ts';
 
 export default defineMigration({
@@ -16,7 +16,7 @@ export default defineMigration({
 			);
 		}
 
-		const svelte = dependencies.svelte && dependencyVersion('svelte');
+		const svelte = dependencyVersion('svelte');
 		const kit = dependencies['@sveltejs/kit'] && dependencyVersion('@sveltejs/kit');
 		if (svelte) {
 			const svelteVersion = coerceVersion(svelte);
@@ -35,11 +35,7 @@ export default defineMigration({
 	collect: ({ cwd, tasks }) => {
 		const { data: pkg } = loadPackageJson(cwd);
 		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
-		const { packageJson, removeNative } = createPackageJsonTasks();
 		tasks.add(packageJson, { prerequisite: true });
-		if (NATIVE_TS_PACKAGES.some((name) => dependencies[name])) {
-			tasks.add(removeNative, { prerequisite: true });
-		}
 		tasks.add(tsconfig, { prerequisite: true });
 		if (dependencies['@sveltejs/kit']) {
 			tasks.add(addTypes, { prerequisite: true });

@@ -34,18 +34,23 @@ import { createWorkspace, findWorkspaceRoot, type Workspace } from './workspace.
 
 type Dependency = { pkg: string; version: string; dev: boolean };
 
+type PendingWrites = Map<string, { source: string; content: string }>;
+
 async function updatePackages(
 	dependencies: Dependency[],
 	workspace: Workspace,
 	options: PrepareSvApiOptions,
-	modifiedFiles: Set<string>,
-	unmodifiedFiles: Set<string>
+	deferred: PendingWrites,
+	unmodifiedFiles: Set<string>,
+	save: (file: string, content: string) => void
 ): Promise<boolean> {
 	if (!dependencies.length) return false;
 
 	const { cwd, packageManager } = workspace;
 	const pkgPath = filePaths.packageJson;
-	const source = loadFile(cwd, pkgPath);
+	const pending = deferred.get(pkgPath);
+	const original = pending?.source ?? loadFile(cwd, pkgPath);
+	const source = pending?.content ?? original;
 	if (!source) throw new Error(`Invalid workspace: missing '${pkgPath}'`);
 	const manifest = parse.json(source);
 	const data: Package = manifest.data;
@@ -126,27 +131,37 @@ async function updatePackages(
 
 	// Prepare both files before asking, and never commit a partial dependency update on refusal.
 	for (const { entry, version } of updates.values()) entry.set(version);
-	const writes = new Map<string, string>();
 	// At a Bun workspace root both changes are already in the same document.
-	if (changed || (catalog?.file === pkgPath && updates.size)) {
-		writes.set(pkgPath, minimizeDiff(source, manifest.generateCode()));
-	}
+	const manifestContent =
+		changed || (catalog?.file === pkgPath && updates.size)
+			? minimizeDiff(source, manifest.generateCode())
+			: pending?.content;
 	if (catalog && updates.size && options.confirmCatalogUpdates) {
 		const { file } = catalog;
-		if (file !== pkgPath) writes.set(file, catalog.generateCode());
+		const catalogContent = file !== pkgPath ? catalog.generateCode() : undefined;
 		const changes = [...updates].map(
 			([key, { entry, version }]) => `${key}: ${entry.range} → ${version}`
 		);
 		if (!(await options.confirmCatalogUpdates({ file, changes })))
 			throw new Error('Catalog update cancelled.');
-		if (loadFile(cwd, file) !== catalog.source || loadFile(cwd, pkgPath) !== source) {
+		if (
+			loadFile(cwd, pkgPath) !== original ||
+			(file !== pkgPath && loadFile(cwd, file) !== catalog.source)
+		) {
 			throw new Error('Dependency files changed during confirmation. Please try again.');
 		}
+		for (const [path, { source }] of deferred) {
+			if (path !== pkgPath && loadFile(cwd, path) !== source) {
+				throw new Error(`${path} changed during confirmation. Please try again.`);
+			}
+		}
+		if (catalogContent !== undefined) save(file, catalogContent);
 	}
-	for (const [file, content] of writes) {
-		modifiedFiles.add(saveFile(cwd, file, content, options.saveFileInfix));
+	if (manifestContent !== undefined) {
+		save(pkgPath, manifestContent);
+		deferred.delete(pkgPath);
 	}
-	return writes.size > 0;
+	return changed || updates.size > 0;
 }
 
 export type InstallOptions<Addons extends AddonMap> = {
@@ -416,46 +431,8 @@ async function runAddon({
 	};
 }
 
-function editFile(
-	file: string,
-	edit: FileEdit,
-	workspace: Workspace,
-	modifiedFiles: Set<string>,
-	unmodifiedFiles: Set<string>,
-	options: PrepareSvApiOptions,
-	include?: (content: string) => boolean
-) {
-	try {
-		const exists = fileExists(workspace.cwd, file);
-		if (exists && !fs.statSync(path.resolve(workspace.cwd, file)).isFile()) return;
-
-		const source = exists ? loadFile(workspace.cwd, file) : '';
-		// Svelte strips a leading BOM before computing AST positions. Edit the same text.
-		const bom = file.endsWith('.svelte') && source.startsWith('\uFEFF') ? '\uFEFF' : '';
-		const content = source.slice(bom.length);
-		const skip = include === undefined ? false : !include(content);
-		if (skip) return;
-
-		const editedContent = edit(content);
-		if (editedContent === '' || editedContent === false) return;
-
-		if (!matchesFilesFilter(file, options)) {
-			unmodifiedFiles.add(file);
-			return;
-		}
-
-		const updated = bom + minimizeDiff(content, editedContent);
-		file = saveFile(workspace.cwd, file, updated, options.saveFileInfix);
-		modifiedFiles.add(file);
-	} catch (e) {
-		if (e instanceof Error) {
-			e.message = `Unable to process '${file}'. Reason: ${e.message}`;
-		}
-		throw e;
-	}
-}
-
 type PrepareSvApiOptions = {
+	deferWrites?: boolean | undefined;
 	confirmCatalogUpdates?: ConfirmCatalogUpdates;
 	filesFilter?: string | undefined;
 	executeOutputPrefix?: string | undefined;
@@ -519,10 +496,49 @@ export function prepareSvApi(
 	const modifiedFiles = new Set<string>();
 	const unmodifiedFiles = new Set<string>();
 
+	const deferred: PendingWrites = new Map();
+
+	function save(file: string, content: string) {
+		modifiedFiles.add(saveFile(workspace.cwd, file, content, options.saveFileInfix));
+	}
+
+	function editFile(file: string, edit: FileEdit, include?: (content: string) => boolean) {
+		try {
+			const exists = fileExists(workspace.cwd, file);
+			if (exists && !fs.statSync(path.resolve(workspace.cwd, file)).isFile()) return;
+
+			const previous = deferred.get(file);
+			const source = previous?.content ?? (exists ? loadFile(workspace.cwd, file) : '');
+			// Svelte strips a leading BOM before computing AST positions. Edit the same text.
+			const bom = file.endsWith('.svelte') && source.startsWith('\uFEFF') ? '\uFEFF' : '';
+			const content = source.slice(bom.length);
+			const skip = include === undefined ? false : !include(content);
+			if (skip) return;
+
+			const editedContent = edit(content);
+			if (editedContent === '' || editedContent === false) return;
+
+			if (!matchesFilesFilter(file, options)) {
+				unmodifiedFiles.add(file);
+				return;
+			}
+
+			const updated = bom + minimizeDiff(content, editedContent);
+			if (options.deferWrites) {
+				deferred.set(file, { source: previous?.source ?? source, content: updated });
+				return;
+			}
+			save(file, updated);
+		} catch (e) {
+			if (e instanceof Error) {
+				e.message = `Unable to process '${file}'. Reason: ${e.message}`;
+			}
+			throw e;
+		}
+	}
+
 	const sv: SvApi = {
-		file: (path, edit) => {
-			editFile(path, edit, workspace, modifiedFiles, unmodifiedFiles, options);
-		},
+		file: editFile,
 		removeFile: (file) => {
 			if (!matchesFilesFilter(file, options)) {
 				unmodifiedFiles.add(file);
@@ -554,15 +570,7 @@ export function prepareSvApi(
 				if (!matchesFilesFilter(file, options)) continue;
 
 				const singleFileEdit = (content: string) => edit(content, file);
-				editFile(
-					file,
-					singleFileEdit,
-					workspace,
-					modifiedFiles,
-					unmodifiedFiles,
-					options,
-					opts.where
-				);
+				editFile(file, singleFileEdit, opts.where);
 			}
 		},
 		execute: (commandArgs, stdio) =>
@@ -577,13 +585,16 @@ export function prepareSvApi(
 	return {
 		sv,
 		finalize: async () => {
+			// Save dependencies first: if that fails, the source must still be migratable on retry.
 			const installNeeded = await updatePackages(
 				dependencies,
 				workspace,
 				options,
-				modifiedFiles,
-				unmodifiedFiles
+				deferred,
+				unmodifiedFiles,
+				save
 			);
+			for (const [file, { content }] of deferred) save(file, content);
 
 			return {
 				modifiedFiles,

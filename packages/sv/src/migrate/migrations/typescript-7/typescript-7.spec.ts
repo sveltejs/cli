@@ -833,7 +833,10 @@ async function runTasks(cwd: string, tasks: Task[]) {
 	const allModified = new Set<string>();
 	for (const task of tasks) {
 		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
-		const { sv, finalize } = prepareSvApi(workspace, { confirmCatalogUpdates: () => true });
+		const { sv, finalize } = prepareSvApi(workspace, {
+			deferWrites: task.deferWrites,
+			confirmCatalogUpdates: () => true
+		});
 		await task.run({ sv, ...workspace });
 		const { modifiedFiles } = await finalize();
 		for (const file of modifiedFiles) allModified.add(file.replaceAll('\\', '/'));
@@ -988,9 +991,7 @@ describe('package-json task', () => {
 				'src/note.ts': `// previously used @typescript/native-preview\nexport const note = '@typescript/native-preview';\n`
 			},
 			async (cwd) => {
-				const tasks = await collectTasks(cwd);
-				expect(tasks[1]).toMatchObject({ id: 'remove-native', prerequisite: true });
-				const modified = await runTasks(cwd, tasks);
+				const modified = await runTasks(cwd, [packageJsonTask]);
 				expect([...modified]).toEqual(['package.json']);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
 					scripts: {
@@ -1465,14 +1466,15 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 						catalogs: { default: { typescript: '^6.0.0' } }
 					},
 					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:' },
-					devDependencies: { typescript: 'catalog:' }
+					devDependencies: { typescript: 'catalog:', '@typescript/native-preview': 'latest' }
 				})
 			},
 			async (cwd) => {
 				const tasks = await collectTasks(cwd);
 				await runTasks(cwd, tasks);
-				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toMatchObject({
+				expect(loadPackageJson(cwd).data).toEqual({
 					workspaces: {
+						packages: ['apps/*'],
 						catalog: { svelte: '^5.60.0', 'svelte-check': 'beta.1' },
 						catalogs: { default: { typescript: '^7.1.0' } }
 					},

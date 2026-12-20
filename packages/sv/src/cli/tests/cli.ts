@@ -356,6 +356,78 @@ describe('non-interactive stdin', () => {
 			nodeOptions: { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
 		});
 
+	it('overrides outdated Kit peers inherited from the workspace, not optional tools', async ({
+		onTestFinished
+	}) => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-kit-peers-'));
+		onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+		const cwd = path.join(root, 'app');
+		fs.mkdirSync(cwd);
+		fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages: [app]\n');
+		fs.writeFileSync(
+			path.join(root, 'package.json'),
+			JSON.stringify({
+				devDependencies: {
+					vite: '6.0.0',
+					svelte: '5.20.0',
+					typescript: '5.0.0',
+					'svelte-check': '3.0.0'
+				}
+			})
+		);
+		const manifest = path.join(cwd, 'package.json');
+		fs.writeFileSync(manifest, JSON.stringify({ devDependencies: { '@sveltejs/kit': '^2.0.0' } }));
+		const result = await runClosedStdin(
+			[
+				'migrate',
+				'sveltekit-3',
+				'--no-git-check',
+				'--confirm',
+				'--no-install',
+				'--tasks',
+				'imports'
+			],
+			cwd
+		);
+		expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+		expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
+			'@sveltejs/kit': '^3.0.0',
+			vite: '^8.4.0',
+			svelte: '^5.57.2'
+		});
+	});
+
+	it('leaves const tags intact until the Svelte catalog upgrade is confirmed', async ({
+		onTestFinished
+	}) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-const-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		fs.writeFileSync(path.join(cwd, 'package.json'), '{"devDependencies":{"svelte":"catalog:"}}');
+		const catalog = path.join(cwd, 'pnpm-workspace.yaml');
+		fs.writeFileSync(catalog, 'catalog:\n  svelte: 5.54.0\n');
+		const component = path.join(cwd, 'App.svelte');
+		const source = '<svelte:options runes />{#if true}{@const x = 1}{x}{/if}\n';
+		fs.writeFileSync(component, source);
+		const args = ['migrate', 'const', '--no-git-check', '--confirm', '--no-install'];
+		const blocked = await runClosedStdin(args, cwd);
+		expect(blocked.exitCode).toBe(1);
+		expect(fs.readFileSync(component, 'utf8')).toBe(source);
+		const retry = await runClosedStdin([...args, '--update-catalogs'], cwd);
+		expect(retry.exitCode, retry.stdout + retry.stderr).toBe(0);
+		expect(fs.readFileSync(component, 'utf8')).toContain('{const x = $derived(1)}');
+		expect(fs.readFileSync(catalog, 'utf8')).toContain('svelte: ^5.56.0');
+	});
+
+	it('exits nonzero when an add-on cannot resolve a catalog entry', async ({ onTestFinished }) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-add-error-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		fs.writeFileSync(path.join(cwd, 'package.json'), '{"devDependencies":{"prettier":"catalog:"}}');
+		fs.writeFileSync(path.join(cwd, 'pnpm-workspace.yaml'), 'catalog: {}\n');
+		const result = await runClosedStdin(['add', 'prettier', '--no-git-check', '--no-install'], cwd);
+		expect(result.stdout).toContain('Cannot resolve prettier');
+		expect(result.exitCode).toBe(1);
+	});
+
 	it(
 		'requires explicit consent before migrating a shared catalog',
 		{ timeout: 30_000 },
