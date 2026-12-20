@@ -9,6 +9,7 @@ const SVELTE_MIN_VERSION = '^5.56.0';
 
 export default defineMigrationTask({
 	id: 'const',
+	deferWrites: true,
 	description: 'Migrate from "{@const x = y}" to "{const x = $derived(y)}"',
 	run: async ({ sv, cwd, dependencyVersion }) => {
 		const runes = await loadRunesOption(cwd);

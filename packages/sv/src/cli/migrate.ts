@@ -19,7 +19,6 @@ import { createWorkspace } from '../core/workspace.ts';
 import {
 	type Migration,
 	type MigrationCollectOptions,
-	type MigrationSetupOptions,
 	type TaskWithOptions
 } from '../migrate/index.ts';
 import {
@@ -32,6 +31,7 @@ import constTags from '../migrate/migrations/const/index.ts';
 import { legacyMigrations } from '../migrate/migrations/legacy-migrations/index.ts';
 import kit3 from '../migrate/migrations/sveltekit-3/index.ts';
 import typescript7 from '../migrate/migrations/typescript-7/index.ts';
+import { catalogConfirmation, updateCatalogsOption } from './catalogs.ts';
 
 // TODO: support historic migrations from `svelte-migrate` by handing over to `svelte-migrate`
 const migrations = [kit3, appState, constTags, typescript7, ...legacyMigrations] as const;
@@ -68,7 +68,7 @@ export const migrate = new Command('migrate')
 		'--tasks [task...]',
 		'migration tasks to run. Omit list of tasks to show available tasks. Use `--task all` to run all migration tasks.'
 	)
-	.option('--update-catalogs', 'allow updating shared dependency catalogs')
+	.addOption(updateCatalogsOption)
 	.option('--confirm', 'skip the final confirmation prompt')
 	.option('--no-install', 'skip installing dependencies')
 	.addOption(installOption)
@@ -194,16 +194,16 @@ async function determineTasks(
 	pkg: Package
 ): Promise<TaskWithOptions[] | undefined> {
 	const requiredMigrations: string[] = [];
-	const setupOptions: MigrationSetupOptions = {
-		pkg,
-		cwd: options.cwd,
-		requires: (migrationId: string) => {
-			requiredMigrations.push(migrationId);
-		}
-	};
-
 	try {
-		await migration.setup(setupOptions);
+		const { dependencyVersion } = await createWorkspace({ cwd: options.cwd });
+		await migration.setup({
+			pkg,
+			cwd: options.cwd,
+			dependencyVersion,
+			requires: (migrationId) => {
+				requiredMigrations.push(migrationId);
+			}
+		});
 	} catch (err) {
 		common.errorAndExit(err instanceof Error ? err.message : String(err));
 		return;
@@ -285,31 +285,9 @@ async function determineTasks(
 		.join('\n- ');
 	p.note(`- ${recapMessage}`, 'Migration steps', { format: (line) => line });
 
-	const updates = tasksToRun.flatMap(({ catalogUpdate }) =>
-		catalogUpdate && (!options.files || path.matchesGlob(catalogUpdate.file, options.files))
-			? [catalogUpdate]
-			: []
-	);
-	if (updates.length) {
-		p.note(
-			updates.map(({ file, changes }) => `${file}\n${changes.join('\n')}`).join('\n'),
-			'Catalog updates',
-			{ format: (line) => line }
-		);
-		p.log.warn(
-			'These changes affect all workspace packages using these entries, including those not being migrated.'
-		);
-	}
-
-	const confirmCatalogs = updates.length > 0 && !options.updateCatalogs;
-	if (!options.confirm || confirmCatalogs) {
-		const message = confirmCatalogs
-			? 'Update the shared catalog and proceed with the migration?'
-			: 'Do you want to proceed?';
-		common.assertPrompt(
-			message,
-			`Rerun with --confirm${confirmCatalogs ? ' --update-catalogs' : ''} to skip the confirmation.`
-		);
+	if (!options.confirm) {
+		const message = 'Do you want to proceed?';
+		common.assertPrompt(message, 'Rerun with --confirm to skip the confirmation.');
 		const proceed = await p.confirm({
 			message,
 			initialValue: false
@@ -412,25 +390,36 @@ function reportNextSteps(): void {
 async function applyTasks(options: Options, tasks: TaskWithOptions[], legacyMigration: boolean) {
 	let allModifiedFiles = new Set<string>();
 	let allUnmodifiedFiles = new Set<string>();
-	const { start, stop, message, error } = p.spinner();
+	const { start, stop, message, error, clear } = p.spinner();
+	const confirmCatalogs = catalogConfirmation('migrate', options.updateCatalogs);
 
 	if (!legacyMigration) start('Applying migration tasks...');
 
 	for (let i = 0; i < tasks.length; i++) {
 		const task = tasks[i];
-		if (!legacyMigration) message(`${i + 1}/${tasks.length}: ${task.id}`);
+		const progress = `${i + 1}/${tasks.length}: ${task.id}`;
+		if (!legacyMigration) message(progress);
 		try {
 			// reload workspace for each task to ensure a clean state, as tasks might make changes to the file system that affect subsequent tasks
 			const workspace = await createWorkspace({ cwd: options.cwd });
 			const { sv, finalize } = prepareSvApi(workspace, {
 				executeOutputPrefix: `${task.id}:`,
-				filesFilter: options.files
+				filesFilter: options.files,
+				deferWrites: task.deferWrites,
+				confirmCatalogUpdates: async (update) => {
+					clear();
+					try {
+						return await confirmCatalogs(update);
+					} finally {
+						start(progress);
+					}
+				}
 			});
 
 			await task.run({ sv, ...workspace });
 
 			if (!legacyMigration) {
-				const { modifiedFiles, unmodifiedFiles } = finalize();
+				const { modifiedFiles, unmodifiedFiles } = await finalize();
 				allModifiedFiles = allModifiedFiles.union(modifiedFiles);
 				allUnmodifiedFiles = allUnmodifiedFiles.union(unmodifiedFiles);
 			}

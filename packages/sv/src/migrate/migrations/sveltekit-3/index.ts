@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { coerceVersion, color } from '@sveltejs/sv-utils';
+import { isKitProject } from '../../dependencies.ts';
 import { defineMigration } from '../../index.ts';
 import appState from '../app-state/tasks/app-state.ts';
 import collectMigrationInstructions from './tasks/collect-migration-instructions.ts';
@@ -19,17 +20,18 @@ export default defineMigration({
 	id: 'sveltekit-3',
 	changelog: 'https://svelte.dev/docs/kit/migrating-to-sveltekit-3',
 	description: 'A set of migrations for SvelteKit 3.0',
-	setup: ({ pkg, requires }) => {
+	setup: ({ cwd, pkg, requires, dependencyVersion }) => {
 		const kitPackageName = '@sveltejs/kit';
 
-		if (!pkg.devDependencies?.[kitPackageName])
+		const kit = isKitProject(cwd, pkg) && dependencyVersion(kitPackageName);
+		if (!kit)
 			throw new Error(
-				`${color.command(kitPackageName)} is not a devDependency in package.json - this doesn't look like a SvelteKit project.\n` +
+				`${color.command(kitPackageName)} is not a dependency of this project - this doesn't look like a SvelteKit project.\n` +
 					`Point to one with ${color.command('--cwd <path>')}, or see ${color.command('sv migrate --help')}.`
 			);
 
-		const kitVersion = coerceVersion(pkg.devDependencies[kitPackageName]);
-		if (kitVersion.major && kitVersion.major < 2) {
+		const kitVersion = coerceVersion(kit);
+		if (kitVersion.major !== undefined && kitVersion.major < 2) {
 			requires('sveltekit-2');
 		}
 	},

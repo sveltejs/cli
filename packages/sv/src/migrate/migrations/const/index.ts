@@ -5,7 +5,7 @@ import constTags from './tasks/const.ts';
 export default defineMigration({
 	id: 'const',
 	description: 'Migrate from "{@const x = y}" to "{const x = $derived(y)}"',
-	setup: ({ pkg, requires }) => {
+	setup: ({ pkg, requires, dependencyVersion }) => {
 		const svelteVersion = pkg.devDependencies?.svelte ?? pkg.dependencies?.svelte;
 
 		if (!svelteVersion)
@@ -14,8 +14,8 @@ export default defineMigration({
 					`Point to one with ${color.command('--cwd <path>')}, or see ${color.command('sv migrate --help')}.`
 			);
 
-		const { major } = coerceVersion(svelteVersion);
-		if (major && major < 5) {
+		const { major } = coerceVersion(dependencyVersion('svelte')!);
+		if (major !== undefined && major < 5) {
 			requires('svelte-5');
 		}
 	},

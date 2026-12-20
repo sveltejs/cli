@@ -452,6 +452,7 @@ type InstallOptions<Addons extends AddonMap> = {
 	addons: Addons;
 	options: OptionMap<Addons>;
 	packageManager?: AgentName;
+	updateCatalogs?: boolean;
 };
 type AddonMap = Record<string, Addon<any, any>>;
 type AddonById<Addons extends AddonMap, Id extends string> = Extract<
@@ -472,7 +473,8 @@ export declare function add<Addons extends AddonMap>({
 	addons,
 	cwd,
 	options,
-	packageManager
+	packageManager,
+	updateCatalogs
 }: InstallOptions<Addons>): Promise<AddResult>;
 type FileEditor = Workspace & {
 	content: string;

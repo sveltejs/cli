@@ -356,6 +356,101 @@ describe('non-interactive stdin', () => {
 			nodeOptions: { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
 		});
 
+	it('upgrades inherited dependencies locally for a Kit app using only the Vite plugin', async ({
+		onTestFinished
+	}) => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-kit-peers-'));
+		onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+		const cwd = path.join(root, 'app');
+		fs.mkdirSync(cwd);
+		const workspace = path.join(root, 'pnpm-workspace.yaml');
+		const yaml = `packages: [app]
+catalog:
+  '@sveltejs/adapter-node': 5.5.2
+  '@sveltejs/adapter-cloudflare': ^10.0.0
+`;
+		fs.writeFileSync(workspace, yaml);
+		fs.writeFileSync(
+			path.join(root, 'package.json'),
+			JSON.stringify({
+				devDependencies: {
+					vite: '6.0.0',
+					svelte: '5.20.0',
+					typescript: '5.0.0',
+					'@sveltejs/kit': '^2.0.0',
+					'@sveltejs/adapter-node': 'catalog:',
+					'@sveltejs/package': '2.5.8',
+					'svelte-check': '3.0.0'
+				}
+			})
+		);
+		const manifest = path.join(cwd, 'package.json');
+		fs.writeFileSync(
+			manifest,
+			JSON.stringify({ devDependencies: { '@sveltejs/adapter-cloudflare': 'catalog:' } })
+		);
+		fs.writeFileSync(
+			path.join(cwd, 'vite.config.js'),
+			"import { sveltekit } from '@sveltejs/kit/vite'; export default { plugins: [sveltekit()] };"
+		);
+		const result = await runClosedStdin(
+			[
+				'migrate',
+				'sveltekit-3',
+				'--no-git-check',
+				'--confirm',
+				'--update-catalogs',
+				'--no-install',
+				'--tasks',
+				'imports'
+			],
+			cwd
+		);
+		expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+		expect(fs.readFileSync(workspace, 'utf8')).toBe(yaml);
+		expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
+			'@sveltejs/kit': '^3.0.0',
+			'@sveltejs/adapter-node': '^6.0.0',
+			'@sveltejs/adapter-cloudflare': 'catalog:',
+			'@sveltejs/package': '^3.0.0',
+			'svelte-check': '^4.7.5',
+			typescript: '^6.0.0',
+			vite: '^8.4.0',
+			svelte: '^5.57.2'
+		});
+	});
+
+	it('leaves const tags intact until the Svelte catalog upgrade is confirmed', async ({
+		onTestFinished
+	}) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-const-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		fs.writeFileSync(path.join(cwd, 'package.json'), '{"devDependencies":{"svelte":"catalog:"}}');
+		const catalog = path.join(cwd, 'pnpm-workspace.yaml');
+		fs.writeFileSync(catalog, 'catalog:\n  svelte: 5.54.0\n');
+		const component = path.join(cwd, 'App.svelte');
+		const source = '<svelte:options runes />{#if true}{@const x = 1}{x}{/if}\n';
+		fs.writeFileSync(component, source);
+		const args = ['migrate', 'const', '--no-git-check', '--confirm', '--no-install'];
+		const blocked = await runClosedStdin(args, cwd);
+		expect(blocked.exitCode).toBe(1);
+		expect(fs.readFileSync(component, 'utf8')).toBe(source);
+		const retry = await runClosedStdin([...args, '--update-catalogs'], cwd);
+		expect(retry.exitCode, retry.stdout + retry.stderr).toBe(0);
+		expect(fs.readFileSync(component, 'utf8')).toContain('{const x = $derived(1)}');
+		expect(fs.readFileSync(catalog, 'utf8')).toContain('svelte: ^5.56.0');
+	});
+
+	it('exits nonzero when an add-on cannot resolve a catalog entry', async ({ onTestFinished }) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-add-error-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		fs.writeFileSync(path.join(cwd, 'package.json'), '{"devDependencies":{"prettier":"catalog:"}}');
+		fs.writeFileSync(path.join(cwd, 'pnpm-workspace.yaml'), 'catalog: {}\n');
+		const result = await runClosedStdin(['add', 'prettier', '--no-git-check', '--no-install'], cwd);
+		expect(result.stdout).toContain('Cannot resolve prettier');
+		expect(result.exitCode).toBe(1);
+	});
+
 	it(
 		'requires explicit consent before migrating a shared catalog',
 		{ timeout: 30_000 },
@@ -366,7 +461,12 @@ describe('non-interactive stdin', () => {
 				fs.mkdirSync(cwd);
 				const manifest = path.join(cwd, 'package.json');
 				const pkg = JSON.stringify({
-					devDependencies: { svelte: 'catalog:', typescript: 'catalog:tools' }
+					devDependencies: {
+						svelte: 'catalog:',
+						typescript: 'catalog:tools',
+						'@typescript/native-preview': 'latest'
+					},
+					scripts: { check: 'svelte-check --tsgo' }
 				});
 				fs.writeFileSync(manifest, pkg);
 				const file = path.join(root, 'pnpm-workspace.yaml');
@@ -382,16 +482,21 @@ catalogs:
 				const args = ['migrate', 'typescript-7', '--no-git-check', '--confirm', '--no-install'];
 				const blocked = await runClosedStdin(args, cwd);
 				expect(blocked.exitCode).toBe(1);
-				expect(blocked.stdout).toContain('--update-catalogs');
+				expect(blocked.stdout).toContain('--confirm --update-catalogs');
+				expect(blocked.stdout).toContain('pnpm-workspace.yaml');
+				expect(blocked.stdout).toContain('all workspace packages');
 				expect(fs.readFileSync(file, 'utf8')).toBe(yaml);
 				expect(fs.readFileSync(manifest, 'utf8')).toBe(pkg);
 
 				const result = await runClosedStdin([...args, '--update-catalogs'], cwd);
 				expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+				expect(result.stdout).toContain('all workspace packages');
 				expect(fs.readFileSync(file, 'utf8')).toBe(
 					yaml.replace('5.59.0', '5.60.0').replace('6.0.0', '7.1.0')
 				);
-				expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
+				const updated = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+				expect(updated.scripts.check).toBe('svelte-check');
+				expect(updated.devDependencies).toEqual({
 					svelte: 'catalog:',
 					typescript: 'catalog:tools',
 					'@sveltejs/ts-content-mapper': '^0.2.0'
@@ -400,6 +505,86 @@ catalogs:
 			} finally {
 				fs.rmSync(root, { recursive: true, force: true });
 			}
+		}
+	);
+
+	it(
+		'only validates anchored catalog edits for files being migrated',
+		{ timeout: 30_000 },
+		async ({ onTestFinished }) => {
+			const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-anchor-'));
+			onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+			const manifest = path.join(cwd, 'package.json');
+			const pkg = JSON.stringify({
+				devDependencies: { svelte: 'catalog:', '@typescript/native': 'latest' },
+				scripts: { check: 'svelte-check --tsgo' }
+			});
+			const file = path.join(cwd, 'pnpm-workspace.yaml');
+			const yaml = 'catalog: &shared\n  svelte: ^5.50.0\ncatalogs:\n  stable: *shared\n';
+			const config = path.join(cwd, 'tsconfig.json');
+			fs.writeFileSync(manifest, pkg);
+			fs.writeFileSync(file, yaml);
+			fs.writeFileSync(config, '{}');
+
+			const migration = ['migrate', 'typescript-7'];
+			const listing = await runClosedStdin([...migration, '--tasks'], cwd);
+			expect(listing.exitCode, listing.stdout + listing.stderr).toBe(0);
+			expect(listing.stdout).toContain('package-json');
+			expect(listing.stdout).not.toContain('Catalog updates');
+
+			const args = [...migration, '--no-git-check', '--confirm', '--no-install'];
+			const failed = await runClosedStdin([...args, '--update-catalogs'], cwd);
+			expect(failed.exitCode).toBe(1);
+			expect(failed.stdout).toContain('YAML anchor');
+			expect(fs.readFileSync(manifest, 'utf8')).toBe(pkg);
+			expect(fs.readFileSync(file, 'utf8')).toBe(yaml);
+			expect(fs.readFileSync(config, 'utf8')).toBe('{}');
+
+			const filtered = await runClosedStdin([...args, '--files', 'package.json'], cwd);
+			expect(filtered.exitCode, filtered.stdout + filtered.stderr).toBe(0);
+			expect(filtered.stdout).not.toContain('Catalog updates');
+			expect(filtered.stdout).toContain('pnpm-workspace.yaml');
+			expect(fs.readFileSync(file, 'utf8')).toBe(yaml);
+			expect(fs.readFileSync(config, 'utf8')).toBe('{}');
+			const updated = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+			expect(updated.devDependencies.svelte).toBe('catalog:');
+			expect(updated.scripts.check).toBe('svelte-check');
+		}
+	);
+
+	it(
+		'requires explicit consent for shared catalog updates from sv add',
+		{ timeout: 30_000 },
+		async ({ onTestFinished }) => {
+			const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-add-catalog-'));
+			onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+			const manifest = path.join(cwd, 'package.json');
+			const pkg = JSON.stringify({ devDependencies: { '@sveltejs/enhanced-img': 'catalog:' } });
+			const file = path.join(cwd, 'pnpm-workspace.yaml');
+			const yaml = "catalog:\n  '@sveltejs/enhanced-img': ^0.1.0\n";
+			fs.writeFileSync(manifest, pkg);
+			fs.writeFileSync(file, yaml);
+			fs.writeFileSync(path.join(cwd, 'vite.config.js'), 'export default { plugins: [] };');
+			const args = [
+				'add',
+				'enhanced-img',
+				'--no-git-check',
+				'--no-install',
+				'--package-manager',
+				'npm'
+			];
+
+			const blocked = await runClosedStdin(args, cwd);
+			expect(blocked.exitCode).toBe(1);
+			expect(blocked.stdout).toContain('Rerun with --update-catalogs');
+			expect(fs.readFileSync(file, 'utf8')).toBe(yaml);
+			expect(fs.readFileSync(manifest, 'utf8')).toBe(pkg);
+
+			const result = await runClosedStdin([...args, '--update-catalogs'], cwd);
+			expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+			expect(result.stdout).toContain('all workspace packages');
+			expect(fs.readFileSync(file, 'utf8')).toMatch(/'@sveltejs\/enhanced-img': \^[1-9]/);
+			expect(JSON.parse(fs.readFileSync(manifest, 'utf8'))).toEqual(JSON.parse(pkg));
 		}
 	);
 
