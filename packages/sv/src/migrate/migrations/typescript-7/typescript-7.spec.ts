@@ -1507,22 +1507,32 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 	);
 
 	test(
-		'overrides an outdated workspace checker only in members that run it',
+		'overrides outdated workspace tools only in members that run them',
 		withTempProject(
 			{
-				'package.json': JSON.stringify({ devDependencies: { 'svelte-check': 'catalog:' } }),
+				'package.json': JSON.stringify({
+					devDependencies: { '@sveltejs/kit': '^3.0.0', 'svelte-check': 'catalog:' }
+				}),
 				'pnpm-workspace.yaml': 'packages: [app, lib]\ncatalog:\n  svelte-check: 4.7.5\n',
 				'app/package.json': JSON.stringify({
 					devDependencies: { svelte: '^5.60.0' },
-					scripts: { dev: 'concurrently "vite dev" "svelte-check --watch"' }
+					scripts: {
+						prepare: 'svelte-kit sync',
+						dev: 'concurrently "vite dev" "svelte-check --watch"'
+					}
 				}),
 				'lib/package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } })
 			},
 			async (root) => {
 				const app = path.join(root, 'app');
 				const lib = path.join(root, 'lib');
-				await runTasks(app, [packageJsonTask]);
-				await runTasks(lib, [packageJsonTask]);
+				const tasks = await collectTasks(app);
+				expect(tasks.map((t) => t.id)).toContain('add-types');
+				await runTasks(app, tasks);
+				const libTasks = await collectTasks(lib);
+				expect(libTasks.map((t) => t.id)).not.toContain('add-types');
+				await runTasks(lib, libTasks);
+				expect(loadPackageJson(app).data.devDependencies?.['@sveltejs/kit']).toBe('^3.5.0');
 				expect(loadPackageJson(app).data.devDependencies?.['svelte-check']).toBe('^4.8.0');
 				expect(loadPackageJson(lib).data.devDependencies?.['svelte-check']).toBeUndefined();
 				expect((await createWorkspace({ cwd: root })).dependencyVersion('svelte-check')).toBe(

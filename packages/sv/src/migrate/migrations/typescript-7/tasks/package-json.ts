@@ -11,6 +11,7 @@ import {
 	type Package,
 	type SvelteAst
 } from '@sveltejs/sv-utils';
+import { upgradeDependencies } from '../../../dependencies.ts';
 import { defineMigrationTask } from '../../../index.ts';
 
 const CONTENT_MAPPER_PACKAGE = '@sveltejs/ts-content-mapper';
@@ -41,7 +42,8 @@ export default defineMigrationTask({
 	deferWrites: true,
 	id: 'package-json',
 	description: 'Update package.json dependencies for TypeScript 7',
-	run: ({ sv, cwd, dependencyVersion }) => {
+	run: (options) => {
+		const { sv, cwd, dependencyVersion } = options;
 		const { data: pkg } = loadPackageJson(cwd);
 		const setDependency = (name: string, range: string) => {
 			if (pkg.dependencies?.[name]) sv.dependency(name, range);
@@ -56,18 +58,7 @@ export default defineMigrationTask({
 			setDependency(CONTENT_MAPPER_PACKAGE, CONTENT_MAPPER_MIN_VERSION);
 		}
 
-		for (const [name, range] of Object.entries(OPTIONAL_MIN_VERSIONS)) {
-			// Members can inherit Svelte and run a workspace-provided checker without
-			// declaring either locally. Don't pull unrelated workspace tools into the app.
-			if (name !== 'svelte' && !pkg.dependencies?.[name] && !pkg.devDependencies?.[name]) {
-				if (name !== 'svelte-check') continue;
-				const scripts = Object.values(pkg.scripts ?? {});
-				if (!scripts.some((script) => /(?:^|[\s;&|'"])svelte-check(?=$|[\s;&|'"])/.test(script)))
-					continue;
-			}
-			const current = dependencyVersion(name);
-			if (current && isVersionUnsupportedBelow(current, range)) setDependency(name, range);
-		}
+		upgradeDependencies(options, pkg, OPTIONAL_MIN_VERSIONS);
 
 		const nativePackages = NATIVE_TS_PACKAGES.filter(
 			(name) => pkg.devDependencies?.[name] || pkg.dependencies?.[name]

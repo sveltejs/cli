@@ -356,7 +356,7 @@ describe('non-interactive stdin', () => {
 			nodeOptions: { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
 		});
 
-	it('overrides outdated Kit peers inherited from the workspace, not optional tools', async ({
+	it('overrides inherited Kit peers and tools used by the member, not unrelated tools', async ({
 		onTestFinished
 	}) => {
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-kit-peers-'));
@@ -371,12 +371,19 @@ describe('non-interactive stdin', () => {
 					vite: '6.0.0',
 					svelte: '5.20.0',
 					typescript: '5.0.0',
+					'@sveltejs/kit': '^2.0.0',
+					'@sveltejs/package': '2.5.8',
 					'svelte-check': '3.0.0'
 				}
 			})
 		);
 		const manifest = path.join(cwd, 'package.json');
-		fs.writeFileSync(manifest, JSON.stringify({ devDependencies: { '@sveltejs/kit': '^2.0.0' } }));
+		fs.writeFileSync(
+			manifest,
+			JSON.stringify({
+				scripts: { package: 'svelte-kit sync && svelte-package --no-types' }
+			})
+		);
 		const result = await runClosedStdin(
 			[
 				'migrate',
@@ -392,6 +399,8 @@ describe('non-interactive stdin', () => {
 		expect(result.exitCode, result.stdout + result.stderr).toBe(0);
 		expect(JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies).toEqual({
 			'@sveltejs/kit': '^3.0.0',
+			'@sveltejs/package': '^3.0.0',
+			typescript: '^6.0.0',
 			vite: '^8.4.0',
 			svelte: '^5.57.2'
 		});

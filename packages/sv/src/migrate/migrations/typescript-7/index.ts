@@ -1,4 +1,5 @@
 import { coerceVersion, color, loadPackageJson } from '@sveltejs/sv-utils';
+import { usesDependency } from '../../dependencies.ts';
 import { defineMigration } from '../../index.ts';
 import addTypes from './tasks/add-types.ts';
 import packageJson from './tasks/package-json.ts';
@@ -8,8 +9,8 @@ export default defineMigration({
 	id: 'typescript-7',
 	description: 'Migrate a Svelte/SvelteKit project to TypeScript 7.1 with content mappers',
 	setup: ({ pkg, dependencyVersion, requires }) => {
-		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
-		if (!dependencies.svelte && !dependencies['@sveltejs/kit']) {
+		const kit = usesDependency(pkg, '@sveltejs/kit') && dependencyVersion('@sveltejs/kit');
+		if (!usesDependency(pkg, 'svelte') && !kit) {
 			throw new Error(
 				`${color.command('svelte')} is not a dependency in package.json - this doesn't look like a Svelte project.\n` +
 					`Point to one with ${color.command('--cwd <path>')}, or see ${color.command('sv migrate --help')}.`
@@ -17,7 +18,6 @@ export default defineMigration({
 		}
 
 		const svelte = dependencyVersion('svelte');
-		const kit = dependencies['@sveltejs/kit'] && dependencyVersion('@sveltejs/kit');
 		if (svelte) {
 			const svelteVersion = coerceVersion(svelte);
 			if (svelteVersion.major !== undefined && svelteVersion.major < 5) {
@@ -34,10 +34,9 @@ export default defineMigration({
 	},
 	collect: ({ cwd, tasks }) => {
 		const { data: pkg } = loadPackageJson(cwd);
-		const dependencies = { ...pkg.devDependencies, ...pkg.dependencies };
 		tasks.add(packageJson, { prerequisite: true });
 		tasks.add(tsconfig, { prerequisite: true });
-		if (dependencies['@sveltejs/kit']) {
+		if (usesDependency(pkg, '@sveltejs/kit')) {
 			tasks.add(addTypes, { prerequisite: true });
 		}
 	}
