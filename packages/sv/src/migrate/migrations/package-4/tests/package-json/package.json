@@ -1,5 +1,6 @@
 {
 	"types": "./dist/index.d.ts",
+	"typings": "./dist/index.d.ts",
 	"svelte": "./dist/index.js",
 	"main": "dist/index.js",
 	"module": "./dist/index.js",
@@ -26,6 +27,12 @@
 			"default": "./dist/types/options.js"
 		},
 		"./bar": "./dist/bar.js",
+		"./conditional": {
+			"svelte": "./dist/bar.js",
+			"default": "./dist/bar.js"
+		},
+		"./esm": { "import": "./dist/bar.js" },
+		"./extra/themes/*": "./dist/extra/themes/*.css",
 		"./extra/theme.css": "./dist/extra/theme.css",
 		"./style.css": "./dist/style.css",
 		"./extra": {

@@ -16,6 +16,7 @@ export type Library = Package & {
 	files?: string[];
 	typesVersions?: Record<string, Record<string, string[]>>;
 	types?: string;
+	typings?: string;
 	svelte?: string;
 	main?: string;
 	module?: string;
@@ -54,7 +55,13 @@ export default defineMigrationTask({
 				}
 
 				const runtime = data.svelte ?? data.module ?? data.main ?? data.exports;
-				if (data.types) data.types = movePath(data.types, layout, true, isRuneModule(runtime));
+				for (const field of ['types', 'typings'] as const) {
+					if (data[field]) data[field] = movePath(data[field], layout, true, isRuneModule(runtime));
+				}
+				if (data.main && !data.types && !data.typings) {
+					const types = implicitTypes([data.main], layout, 'main');
+					if (types) data.types = movePath(types, layout, true, isRuneModule(data.main));
+				}
 				for (const field of ['svelte', 'main', 'module'] as const) {
 					if (data[field]) data[field] = movePath(data[field], layout);
 				}
@@ -125,29 +132,50 @@ function isRuneModule(target: Target | undefined): boolean {
 	);
 }
 
-// A bare JS export used to resolve its adjacent declaration implicitly.
+// JS entries in main and exports used to resolve their adjacent declarations implicitly.
+function implicitTypes(paths: Target[], layout: Layout, field: 'main' | 'exports') {
+	for (const path of paths) {
+		if (typeof path !== 'string' || !path.endsWith('.js')) continue;
+		const match = matchOutput(path, layout);
+		if (!match?.build) continue;
+		const { build, file } = match;
+		// --no-types disables emit, but handwritten declarations are still copied.
+		if (!build.types && !fileExists(build.input, file.replace(/\.js$/, '.d.ts'))) continue;
+
+		// Only add a shared types condition if all runtime conditions agree.
+		if (paths.length !== 1 || !hasSource(build.input, file)) {
+			const hint =
+				field === 'main'
+					? 'field in package.json'
+					: 'condition before the runtime conditions in package.json exports';
+			p.log.warn(`If ${path} has declarations, add an explicit "types" ${hint}.`);
+			return;
+		}
+		return path.replace(/\.js$/, '.d.ts');
+	}
+}
+
 function migrateEntry(target: Target, layout: Layout): Target {
-	if (typeof target !== 'string' || !target.endsWith('.js')) return migrateExports(target, layout);
-	const runtime = movePath(target, layout);
-	if (runtime === target) return target;
-	const match = matchOutput(target, layout);
-	// --no-types disables emit, but handwritten declarations are still copied.
+	const conditions = typeof target === 'string' ? { default: target } : target;
 	if (
-		!match ||
-		(!match.build.types && !fileExists(match.build.input, match.file.replace(/\.js$/, '.d.ts')))
+		!conditions ||
+		Array.isArray(conditions) ||
+		'types' in conditions ||
+		Object.keys(conditions).some((key) => key.startsWith('.'))
 	) {
-		return runtime;
+		return migrateExports(target, layout);
 	}
-	if (!hasSource(match.build.input, match.file)) {
-		p.log.warn(
-			`If ${runtime} has declarations, add an explicit "types" condition before "default" in package.json exports.`
-		);
-		return runtime;
+
+	const paths = [...new Set(Object.values(conditions))];
+	// Keep types inside an import-only (or otherwise restricted) branch so TypeScript
+	// doesn't accept imports that the runtime would reject, e.g. require() of ESM.
+	if (paths.length === 1 && !('default' in conditions)) {
+		for (const key of Object.keys(conditions))
+			conditions[key] = migrateEntry(conditions[key], layout);
+		return conditions;
 	}
-	return {
-		types: movePath(target.replace(/\.js$/, '.d.ts'), layout, true, isRuneModule(target)),
-		default: runtime
-	};
+	const types = implicitTypes(paths, layout, 'exports');
+	return migrateExports(types ? { types, ...conditions } : target, layout);
 }
 
 function migrateExports(
@@ -182,30 +210,39 @@ function hasSource(input: string, file: string) {
 	return false;
 }
 
-function matchOutput(path: string, layout: Layout) {
+function matchOutput(path: string, layout: Layout, types = false) {
 	const offset = path.startsWith('./') ? 2 : 0;
 	const output = layout.builds.find((build) => path.startsWith(build.output, offset))?.output;
 	if (!output) return;
 	const prefix = path.slice(0, offset + output.length);
 	const file = path.slice(prefix.length);
+	const declaration = types || /\.d(?:\.[^./]+)?\.[cm]?ts$/.test(path);
+	const directory = declaration ? 'types/' : 'src/';
+	// In v3 these may be real subdirectories of the package input.
+	if (!layout.upgrading && file.startsWith(directory)) return;
+
 	// Multiple inputs may share an output. Prefer the one that owns the file,
 	// and leave unrelated assets alone when the output is preserved.
 	const candidates = layout.builds.filter((build) => build.output === output);
 	const build =
 		candidates.find((build) => hasSource(build.input, file)) ??
-		candidates.find((build) => !build.preserve || file.includes('*'));
-	if (build) return { build, prefix, file };
+		candidates.find((build) => !build.preserve);
+	return { build, prefix, file, directory };
 }
 
 function movePath(path: string, layout: Layout, types = false, runeModule = false): string {
-	const match = matchOutput(path, layout);
+	const match = matchOutput(path, layout, types);
 	if (!match) return path;
-	const { build, prefix } = match;
+	const { build, prefix, directory } = match;
 	let { file } = match;
-	const declaration = types || /\.d(?:\.[^./]+)?\.[cm]?ts$/.test(path);
-	const directory = declaration ? 'types/' : 'src/';
-	// In v3 these may be real subdirectories of the package input.
-	if (!layout.upgrading && file.startsWith(directory)) return path;
+	if (!build) {
+		if (file.includes('*')) {
+			p.log.warn(
+				`Left ${path} unchanged because --preserve-output can include files from other builds. Update the wildcard manually if it points to svelte-package output.`
+			);
+		}
+		return path;
+	}
 
 	// Handwritten declarations are copied as-is, not emitted by TypeScript.
 	if (file.endsWith('.svelte.d.ts') && !runeModule && !fileExists(build.input, file)) {
