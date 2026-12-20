@@ -33,17 +33,30 @@ test('accepts a library with Svelte 5 as a peer dependency', async () => {
 	await expect(setup(pkg)).resolves.toBeUndefined();
 });
 
-test('requires the TypeScript migration before upgrading a library using svelte-check', async () => {
+test.each(['^6.0.0', '^7.1.0'])(
+	'requires the mapper for svelte-check even if TypeScript was upgraded separately (%s)',
+	async (typescript) => {
+		const requires = vi.fn();
+		const pkg = {
+			...library,
+			devDependencies: { svelte: '^5.0.0', typescript, 'svelte-check': '^4.8.1' }
+		};
+		await setup(pkg, '.', requires);
+		expect(requires).toHaveBeenCalledWith('typescript-7');
+	}
+);
+
+test('requires TypeScript 7 compatible Kit for svelte-kit sync even without svelte-check', async () => {
 	const requires = vi.fn();
 	const pkg = {
 		...library,
-		devDependencies: { svelte: '^5.0.0', typescript: '^6.0.0', 'svelte-check': '^4.8.1' }
+		devDependencies: { svelte: '^5.57.3', typescript: '^6.0.3', '@sveltejs/kit': '^3.2.0' }
 	};
 	await setup(pkg, '.', requires);
 	expect(requires).toHaveBeenCalledWith('typescript-7');
 
 	requires.mockClear();
-	pkg.devDependencies.typescript = '^7.1.0';
+	pkg.devDependencies['@sveltejs/kit'] = '^3.5.0';
 	await setup(pkg, '.', requires);
 	expect(requires).not.toHaveBeenCalled();
 });
@@ -128,7 +141,7 @@ test('defers entry point edits until confirmation and migrates other members of 
 	expect(fs.readFileSync(file, 'utf8')).toBe(result);
 });
 
-test('accepts a workspace member that already migrated using inherited TypeScript dependencies', async () => {
+test.each(['svelte-check', 'sv check'])('checks the local mapper for %s', async (check) => {
 	const root = tempDir();
 	const cwd = path.join(root, 'lib');
 	fs.mkdirSync(cwd);
@@ -136,17 +149,31 @@ test('accepts a workspace member that already migrated using inherited TypeScrip
 		path.join(root, 'package.json'),
 		JSON.stringify({
 			workspaces: ['lib'],
-			devDependencies: { typescript: '^7.1.0', '@sveltejs/ts-content-mapper': '^0.2.1' }
+			devDependencies: {
+				typescript: '^7.1.0',
+				'@sveltejs/ts-content-mapper': '^0.2.1',
+				'svelte-check': '^4.8.1'
+			}
 		})
 	);
 	const pkg = {
 		...library,
 		devDependencies: { svelte: '^5.60.0' },
-		scripts: { check: 'svelte-check' }
+		scripts: { check }
 	};
 	fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify(pkg));
+	const config = path.join(cwd, 'tsconfig.json');
+	fs.writeFileSync(config, '{}');
 	const workspace = await createWorkspace({ cwd, packageManager: 'npm' });
 	const requires = vi.fn();
+	await migration.setup({ ...workspace, pkg, requires });
+	expect(requires).toHaveBeenCalledWith('typescript-7');
+
+	requires.mockClear();
+	fs.writeFileSync(
+		config,
+		JSON.stringify({ contentMappers: [{ package: '@sveltejs/ts-content-mapper' }] })
+	);
 	await migration.setup({ ...workspace, pkg, requires });
 	expect(requires).not.toHaveBeenCalled();
 });

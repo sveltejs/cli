@@ -63,6 +63,13 @@ type CreateWorkspaceOptions = {
 	};
 };
 
+export function findTypeConfig(cwd: string): Workspace['file']['typeConfig'] {
+	// Prefer jsconfig.json when both configs are present.
+	return find.any([filePaths.jsconfig, filePaths.tsconfig], {
+		cwd
+	}) as Workspace['file']['typeConfig'];
+}
+
 export async function createWorkspace({
 	cwd,
 	packageManager,
@@ -70,9 +77,7 @@ export async function createWorkspace({
 }: CreateWorkspaceOptions): Promise<Workspace> {
 	const resolvedCwd = path.resolve(cwd);
 
-	// Will go up and prioritize jsconfig.json as it's first in the array
-	const typeConfigOptions = [filePaths.jsconfig, filePaths.tsconfig];
-	const typeConfig = find.any(typeConfigOptions, { cwd }) as Workspace['file']['typeConfig'];
+	const typeConfig = findTypeConfig(cwd);
 	const typescript = typeConfig?.endsWith(filePaths.tsconfig) ?? false;
 	// This is not linked with typescript detection
 	const viteConfigPath = path.join(resolvedCwd, filePaths.viteConfigTS);

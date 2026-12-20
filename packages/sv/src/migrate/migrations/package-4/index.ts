@@ -1,6 +1,6 @@
 import {
 	color,
-	isRangeWithin,
+	isVersionUnsupportedBelow,
 	js,
 	loadFile,
 	minVersion,
@@ -8,8 +8,12 @@ import {
 	svelteConfig,
 	type AstTypes
 } from '@sveltejs/sv-utils';
+import { findTypeConfig } from '../../../core/workspace.ts';
+import { isKitProject } from '../../dependencies.ts';
 import { defineMigration } from '../../index.ts';
 import { getSvelteVersion } from '../svelte.ts';
+import { KIT_MIN_VERSION } from '../typescript-7/tasks/package-json.ts';
+import { configsNeedingMapper } from '../typescript-7/tasks/tsconfig.ts';
 import packageJson from './tasks/package-json.ts';
 
 function usesSvelte5(range: string): boolean {
@@ -135,16 +139,20 @@ export default defineMigration({
 
 		checkPreprocess(cwd);
 
-		// The packager configures a content mapper for its own emit, not for svelte-check.
+		// Even the --no-types library template runs svelte-kit sync before packaging.
+		const kit = isKitProject(cwd, pkg) && dependencyVersion('@sveltejs/kit');
+		// A shared TypeScript upgrade doesn't configure the mapper for this library's svelte-check.
 		const checks =
 			deps['svelte-check'] ||
-			Object.values(pkg.scripts ?? {}).some((script) => /\bsvelte-check\b/.test(script));
-		if (
+			Object.values(pkg.scripts ?? {}).some((script) =>
+				/\b(?:svelte-check|sv\s+check)\b/.test(script)
+			);
+		const needsMapper =
 			checks &&
-			!dependencyVersion('@sveltejs/ts-content-mapper') &&
-			!isRangeWithin(dependencyVersion('typescript') ?? '', '>=7.1.0')
-		) {
-			if (!deps.svelte && !deps['@sveltejs/kit']) {
+			(!dependencyVersion('@sveltejs/ts-content-mapper') ||
+				configsNeedingMapper(findTypeConfig(cwd)).length > 0);
+		if ((kit && isVersionUnsupportedBelow(kit, KIT_MIN_VERSION)) || needsMapper) {
+			if (!deps.svelte && !kit) {
 				throw new Error(
 					`Add Svelte 5 as a devDependency and run ${color.command('sv migrate typescript-7')} to configure svelte-check first.`
 				);
