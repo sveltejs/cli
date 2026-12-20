@@ -71,9 +71,15 @@ test.each([
 
 test('requires the Svelte 5 migration for an explicit Svelte 4 workspace range', async () => {
 	const requires = vi.fn();
+	const devDependencies = { svelte: 'workspace:^4.2.0' };
+	const { dependencyVersion } = await createWorkspace({
+		cwd: '.',
+		override: { dependencies: devDependencies }
+	});
 	await migration.setup({
 		cwd: '.',
-		pkg: { name: 'test', version: '1.0.0', devDependencies: { svelte: 'workspace:^4.2.0' } },
+		dependencyVersion,
+		pkg: { name: 'test', version: '1.0.0', devDependencies },
 		requires
 	});
 	expect(requires).toHaveBeenCalledWith('svelte-5');
@@ -93,8 +99,6 @@ test.for([
 		inherited: '5.15.0',
 		warning: /workspace.*5\.16\.3/
 	},
-	{ pkg: { devDependencies: { svelte: 'catalog:' } }, warning: /catalog:.*5\.16\.3/ },
-	{ pkg: { dependencies: { svelte: 'catalog:svelte4' } }, warning: /catalog:svelte4.*5\.16\.3/ },
 	{ pkg: { dependencies: { svelte: 'file:../svelte-5' } }, warning: /file:.*5\.16\.3/ },
 	{ pkg: { dependencies: { svelte: 'workspace:^5.0.0' } }, warning: /workspace:.*5\.16\.3/ },
 	{
@@ -117,10 +121,15 @@ test.for([
 		fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify(pkg));
 		fs.writeFileSync(path.join(cwd, 'Widget.svelte'), '<div class:active></div>');
 		const requires = vi.fn();
-		await migration.setup({ cwd, pkg: { name: 'test', version: '1.0.0', ...pkg }, requires });
+		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
+		await migration.setup({
+			cwd,
+			pkg: { name: 'test', version: '1.0.0', ...pkg },
+			dependencyVersion: workspace.dependencyVersion,
+			requires
+		});
 		expect(requires).not.toHaveBeenCalled();
 
-		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
 		const { sv, finalize } = prepareSvApi(workspace);
 		const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
 		onTestFinished(() => warn.mockRestore());
@@ -131,7 +140,7 @@ test.for([
 				expect.stringMatching(/peerDependencies\.svelte.*5\.16\.3/)
 			);
 		}
-		expect(finalize().modifiedFiles).toEqual(new Set(['Widget.svelte']));
+		expect((await finalize()).modifiedFiles).toEqual(new Set(['Widget.svelte']));
 	}
 );
 
@@ -150,7 +159,7 @@ test('skips nested packages and warns once per package', async ({ onTestFinished
 	const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
 	onTestFinished(() => warn.mockRestore());
 	await classDirectives.run({ ...workspace, sv });
-	expect(finalize().modifiedFiles.size).toBe(0);
+	expect((await finalize()).modifiedFiles.size).toBe(0);
 	expect(warn).toHaveBeenCalledExactlyOnceWith(
 		`Skipped nested package ${child}. Run the migration separately in that directory.`
 	);

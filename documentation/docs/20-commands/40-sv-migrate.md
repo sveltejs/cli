@@ -76,6 +76,8 @@ Declaration tags require Svelte 5.56, so the migration updates `svelte` in your 
 
 Migrates a Svelte 5 or SvelteKit 3 project to TypeScript 7.1 using content mappers. SvelteKit projects also get explicit type annotations for `.ts` and `.js` files (`+page`, `+page.server`, `+layout`, `+layout.server`, `+server`, hooks, and param matchers) that previously relied on automatic type annotations - TypeScript 7 doesn't provide a way anymore to hook into `.ts` and `.js` files. SvelteKit projects on version 2 or earlier must run `sv migrate sveltekit-3` first.
 
+If your project uses `catalog:` or `catalog:name`, the migration updates the referenced versions in `pnpm-workspace.yaml` (pnpm), `.yarnrc.yml` (Yarn), or the workspace root `package.json` (Bun). It shows the proposed changes and asks for confirmation before writing any files. Other packages using the same entries will also get the new versions. To migrate just one app, give it separate catalog entries or inline versions first.
+
 ## Legacy migrations
 
 The migrations below run through `svelte-migrate@1`. They remain available so older projects can move forward, but they no longer receive fixes or support for newly discovered code patterns. Commit your project first and carefully review their output.
@@ -123,6 +125,12 @@ Skip the final confirmation prompt before applying the migration. This does not 
 ## Task-based migration options
 
 These options do not apply to legacy migrations. Legacy migrations do not support task or file selection, and manage their own dependency installation behavior.
+
+### `--update-catalogs`
+
+Allow migrations to update shared pnpm, Yarn or Bun catalog entries without prompting. `--confirm` alone does not authorize catalog changes. For non-interactive use, pass both `--confirm` and `--update-catalogs` when catalog changes are needed.
+
+By default, `sv migrate` shows the proposed catalog changes and asks for confirmation before writing them. Declining does not undo edits a task has already made to other files.
 
 ### `--files <glob>`
 

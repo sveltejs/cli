@@ -74,7 +74,7 @@ describe('sv.removeFile', () => {
 		sv.removeFile('remove.txt');
 
 		expect(fs.existsSync(path.join(cwd, 'remove.txt'))).toBe(false);
-		expect(finalize().unmodifiedFiles).toEqual(new Set());
+		expect((await finalize()).unmodifiedFiles).toEqual(new Set());
 	});
 
 	it('preserves and reports files that do not match the file filter', async () => {
@@ -86,6 +86,6 @@ describe('sv.removeFile', () => {
 		sv.removeFile('keep.js');
 
 		expect(fs.readFileSync(path.join(cwd, 'keep.js'), 'utf8')).toBe('keep me');
-		expect(finalize().unmodifiedFiles).toEqual(new Set(['keep.js']));
+		expect((await finalize()).unmodifiedFiles).toEqual(new Set(['keep.js']));
 	});
 });

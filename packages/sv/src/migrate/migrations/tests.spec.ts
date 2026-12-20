@@ -43,23 +43,22 @@ for (const migrationDirectory of migrationDirectories) {
 						? {}
 						: { override: { dependencies: defaultDependencies } })
 				});
-				const { sv, finalize } = prepareSvApi(workspace, {
-					saveFileInfix: '.actual',
-					// exclude snapshot and actual files to avoid them being modified by the migration
-					additionalExcludes: ['**/*.snapshot.*', '**/*.actual.*']
-				});
-
-				// run the migration task
 				const module = await import(
 					// file extension must be static for the dynamic imports to work, so we remove it from the test name and add it back here.
 					`./${migrationDirectory}/${tasksDirectoryName}/${testName.replace('.ts', '')}.ts`
 				);
+				const { sv, finalize } = prepareSvApi(workspace, {
+					deferWrites: module.default.deferWrites,
+					saveFileInfix: '.actual',
+					// exclude snapshot and actual files to avoid them being modified by the migration
+					additionalExcludes: ['**/*.snapshot.*', '**/*.actual.*']
+				});
 				await module.default.run({
 					sv,
 					...workspace
 				});
 
-				const { modifiedFiles } = finalize();
+				const { modifiedFiles } = await finalize();
 
 				if (modifiedFiles.size === 0) {
 					throw new Error('No files were modified by the migration.');

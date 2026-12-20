@@ -5,11 +5,14 @@ import {
 	isRangeWithin,
 	isVersionUnsupportedBelow,
 	loadPackageJson,
-	minVersion
+	minVersion,
+	type AgentName
 } from '@sveltejs/sv-utils';
 import * as find from 'empathic/find';
+import { readCatalog } from '../../core/catalogs.ts';
 import type { PackageJSON } from '../../core/common.ts';
-import { createWorkspace } from '../../core/workspace.ts';
+import { detectPackageManager } from '../../core/package-manager.ts';
+import { findWorkspaceRoot } from '../../core/workspace.ts';
 import { defineMigration, type Task, type TaskRunOptions } from '../index.ts';
 
 /** A single-task migration for syntax introduced in Svelte 5. */
@@ -17,13 +20,9 @@ export function defineSvelteMigration(task: Task) {
 	return defineMigration({
 		id: task.id,
 		description: task.description,
-		setup: async ({ pkg, cwd, requires }) => {
-			const { dependencies, devDependencies, peerDependencies }: PackageJSON = pkg;
+		setup: async ({ cwd, pkg, dependencyVersion, requires }) => {
 			const svelteVersion =
-				dependencies?.svelte ??
-				devDependencies?.svelte ??
-				(await createWorkspace({ cwd })).dependencyVersion('svelte') ??
-				peerDependencies?.svelte;
+				dependencyVersion('svelte') ?? sveltePeerRange(pkg, cwd, await detectPackageManager(cwd));
 
 			if (!svelteVersion)
 				throw new Error(
@@ -41,6 +40,14 @@ export function defineSvelteMigration(task: Task) {
 	});
 }
 
+/** Check the full peer range independently of the version used for development. */
+function sveltePeerRange(pkg: PackageJSON, cwd: string, packageManager: AgentName) {
+	const peer = pkg.peerDependencies?.svelte;
+	if (!peer?.startsWith('catalog:')) return peer;
+	const root = findWorkspaceRoot(cwd, packageManager);
+	return readCatalog(cwd, root, packageManager).get('svelte', peer).range;
+}
+
 function isSvelteBelow(range: string, minimum: string) {
 	// Don't coerce digits in paths, catalog names or patch URLs into versions.
 	try {
@@ -52,7 +59,7 @@ function isSvelteBelow(range: string, minimum: string) {
 
 /** Only migrate components governed by the package.json and config we're checking. */
 export function migrateSvelteFiles(
-	{ sv, cwd, dependencyVersion }: TaskRunOptions,
+	{ sv, cwd, dependencyVersion, packageManager }: TaskRunOptions,
 	marker: string,
 	minimum: string,
 	migrate: (content: string, filename: string) => { code: string | false; migrated: boolean }
@@ -82,7 +89,7 @@ export function migrateSvelteFiles(
 
 	const pkg: PackageJSON = loadPackageJson(cwd).data;
 	const local = pkg.dependencies?.svelte ?? pkg.devDependencies?.svelte;
-	const svelteVersion = local ?? dependencyVersion('svelte');
+	const svelteVersion = dependencyVersion('svelte');
 	const version = minVersion(minimum);
 	if (svelteVersion) {
 		const unsupported = isSvelteBelow(svelteVersion, minimum);
@@ -90,12 +97,9 @@ export function migrateSvelteFiles(
 			log.warn(
 				`Check the Svelte dependency inherited from the workspace ("${svelteVersion}"). Migrated components require Svelte ${version} or newer.`
 			);
-		} else if (
-			unsupported === undefined ||
-			(unsupported && svelteVersion.startsWith('workspace:'))
-		) {
+		} else if (unsupported === undefined || (unsupported && local?.startsWith('workspace:'))) {
 			log.warn(
-				`Could not determine or update the Svelte version from "${svelteVersion}". Check that your project uses Svelte ${version} or newer.`
+				`Could not determine or update the Svelte version from "${local ?? svelteVersion}". Check that your project uses Svelte ${version} or newer.`
 			);
 		} else if (unsupported) {
 			if (pkg.dependencies?.svelte) sv.dependency('svelte', minimum);
@@ -103,8 +107,7 @@ export function migrateSvelteFiles(
 		}
 	}
 
-	// Libraries may support a wider range than they use for development.
-	const peer = pkg.peerDependencies?.svelte;
+	const peer = sveltePeerRange(pkg, cwd, packageManager);
 	if (peer && !isRangeWithin(peer, `>=${version}`)) {
 		log.warn(
 			`Review peerDependencies.svelte in package.json: migrated components require Svelte ${version} or newer.`
