@@ -57,8 +57,14 @@ export default defineMigrationTask({
 		}
 
 		for (const [name, range] of Object.entries(OPTIONAL_MIN_VERSIONS)) {
-			// An app can inherit Svelte from its workspace, but not every member is a Kit app.
-			if (name !== 'svelte' && !pkg.dependencies?.[name] && !pkg.devDependencies?.[name]) continue;
+			// Members can inherit Svelte and run a workspace-provided checker without
+			// declaring either locally. Don't pull unrelated workspace tools into the app.
+			if (name !== 'svelte' && !pkg.dependencies?.[name] && !pkg.devDependencies?.[name]) {
+				if (name !== 'svelte-check') continue;
+				const scripts = Object.values(pkg.scripts ?? {});
+				if (!scripts.some((script) => /(?:^|[\s;&|'"])svelte-check(?=$|[\s;&|'"])/.test(script)))
+					continue;
+			}
 			const current = dependencyVersion(name);
 			if (current && isVersionUnsupportedBelow(current, range)) setDependency(name, range);
 		}
