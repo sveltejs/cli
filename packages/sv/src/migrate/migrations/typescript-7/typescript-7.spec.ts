@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { transforms } from '@sveltejs/sv-utils';
+import { loadPackageJson, transforms } from '@sveltejs/sv-utils';
 import { describe, expect, test } from 'vitest';
 import { prepareSvApi } from '../../../core/engine.ts';
 import { createWorkspace } from '../../../core/workspace.ts';
-import type { TaskWithOptions } from '../../index.ts';
+import type { Task, TaskWithOptions } from '../../index.ts';
 import typescript7Migration from './index.ts';
 import addTypesTask, { readKitFileSettings } from './tasks/add-types.ts';
 import {
@@ -820,13 +820,26 @@ function withTempProject(files: Record<string, string>, fn: (cwd: string) => Pro
 	};
 }
 
-async function runTasks(cwd: string, tasks: Array<{ run: (opts: any) => Promise<void> | void }>) {
+async function collectTasks(cwd: string) {
+	const tasks: TaskWithOptions[] = [];
+	await typescript7Migration.collect({
+		cwd,
+		tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
+	});
+	return tasks;
+}
+
+async function runTasks(cwd: string, tasks: Task[]) {
 	const allModified = new Set<string>();
 	for (const task of tasks) {
 		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
-		const { sv, finalize } = prepareSvApi(workspace);
+		const { sv, finalize } = prepareSvApi(workspace, {
+			deferWrites: task.deferWrites,
+			confirmCatalogUpdates: () => true
+		});
 		await task.run({ sv, ...workspace });
-		for (const file of finalize().modifiedFiles) allModified.add(file.replaceAll('\\', '/'));
+		const { modifiedFiles } = await finalize();
+		for (const file of modifiedFiles) allModified.add(file.replaceAll('\\', '/'));
 	}
 	return allModified;
 }
@@ -1020,7 +1033,7 @@ describe('package-json task', () => {
 				'src/tools/ts.ts': `import ts from '@typescript/native-preview';\nexport const version = ts;\n`
 			},
 			async (cwd) => {
-				const modified = await runTasks(cwd, [packageJsonTask]);
+				const modified = await runTasks(cwd, await collectTasks(cwd));
 				expect([...modified]).toEqual([]);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
 					scripts: {
@@ -1061,7 +1074,7 @@ describe('package-json task', () => {
 				'src/App.svelte': `<script lang="ts">\n\tconst mod = import('@typescript/native-preview/package.json');\n</script>\n`
 			},
 			async (cwd) => {
-				const modified = await runTasks(cwd, [packageJsonTask]);
+				const modified = await runTasks(cwd, await collectTasks(cwd));
 				expect([...modified]).toEqual([]);
 			}
 		)
@@ -1088,7 +1101,7 @@ describe('package-json task', () => {
 				)
 			},
 			async (cwd) => {
-				const modified = await runTasks(cwd, [packageJsonTask]);
+				const modified = await runTasks(cwd, await collectTasks(cwd));
 				expect([...modified]).toEqual(['package.json']);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
 					scripts: {
@@ -1127,7 +1140,7 @@ describe('package-json task', () => {
 				'src/tools/native.ts': `import * as ts from '@typescript/native';\nexport const version = ts.version;\n`
 			},
 			async (cwd) => {
-				const modified = await runTasks(cwd, [packageJsonTask]);
+				const modified = await runTasks(cwd, await collectTasks(cwd));
 				expect([...modified]).toEqual([]);
 			}
 		)
@@ -1670,21 +1683,198 @@ export default config;`
 });
 
 describe('typescript-7 migration setup, collect, and partial runs', () => {
+	test(
+		'checks migration prerequisites against Yarn catalog versions',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					name: 'app',
+					version: '1.0.0',
+					dependencies: { '@sveltejs/kit': 'catalog:framework' }
+				}),
+				'.yarnrc.yml': `catalogs:\n  framework:\n    '@sveltejs/kit': ^2.0.0\n`
+			},
+			async (cwd) => {
+				const required: string[] = [];
+				const { dependencyVersion } = await createWorkspace({ cwd, packageManager: 'yarn' });
+				await typescript7Migration.setup({
+					cwd,
+					pkg: loadPackageJson(cwd).data,
+					dependencyVersion,
+					requires: (id) => required.push(id)
+				});
+				expect(required).toEqual(['sveltekit-3']);
+			}
+		)
+	);
+
+	test(
+		'updates a Bun workspace catalog alongside the root package dependencies',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					workspaces: {
+						packages: ['apps/*'],
+						catalog: { svelte: '^5.57.0', 'svelte-check': 'beta.1' },
+						catalogs: { default: { typescript: '^6.0.0' } }
+					},
+					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:' },
+					devDependencies: { typescript: 'catalog:', '@typescript/native-preview': 'latest' }
+				})
+			},
+			async (cwd) => {
+				const tasks = await collectTasks(cwd);
+				await runTasks(cwd, tasks);
+				expect(loadPackageJson(cwd).data).toEqual({
+					workspaces: {
+						packages: ['apps/*'],
+						catalog: { svelte: '^5.60.0', 'svelte-check': 'beta.1' },
+						catalogs: { default: { typescript: '^7.1.0' } }
+					},
+					dependencies: { svelte: 'catalog:', 'svelte-check': 'catalog:' },
+					devDependencies: { typescript: 'catalog:', '@sveltejs/ts-content-mapper': '^0.2.0' }
+				});
+			}
+		)
+	);
+
+	test(
+		'overrides inherited TypeScript locally without turning a Svelte project into a Kit app',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					devDependencies: { typescript: 'catalog:', '@sveltejs/kit': 'catalog:' }
+				}),
+				'pnpm-workspace.yaml':
+					"packages: [app]\ncatalog:\n  typescript: ^6.0.0\n  '@sveltejs/kit': ^2.0.0\n",
+				'app/package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } })
+			},
+			async (root) => {
+				const cwd = path.join(root, 'app');
+				expect([...(await runTasks(cwd, [packageJsonTask]))]).toEqual(['package.json']);
+				const { devDependencies } = loadPackageJson(cwd).data;
+				expect(devDependencies?.typescript).toBe('^7.1.0');
+				expect(devDependencies?.['@sveltejs/kit']).toBeUndefined();
+			}
+		)
+	);
+
+	test(
+		'upgrades inherited tools but only annotates members using Kit',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					devDependencies: { '@sveltejs/kit': '^3.0.0', 'svelte-check': 'catalog:' }
+				}),
+				'pnpm-workspace.yaml': 'packages: [app, lib]\ncatalog:\n  svelte-check: 4.7.5\n',
+				'app/package.json': JSON.stringify({
+					devDependencies: { svelte: '^5.60.0' },
+					scripts: { check: 'sv check' }
+				}),
+				'app/vite.config.ts':
+					"import { sveltekit as kit } from '@sveltejs/kit/vite'; export default { plugins: [kit()] };",
+				'lib/svelte.config.js': 'export default {};',
+				'lib/package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } })
+			},
+			async (root) => {
+				const app = path.join(root, 'app');
+				const lib = path.join(root, 'lib');
+				const tasks = await collectTasks(app);
+				expect(tasks.map((t) => t.id)).toContain('add-types');
+				await runTasks(app, tasks);
+				const libTasks = await collectTasks(lib);
+				expect(libTasks.map((t) => t.id)).not.toContain('add-types');
+				await runTasks(lib, libTasks);
+				expect(loadPackageJson(app).data.devDependencies?.['@sveltejs/kit']).toBe('^3.5.0');
+				expect(loadPackageJson(app).data.devDependencies?.['svelte-check']).toBe('^4.8.0');
+				expect(loadPackageJson(lib).data.devDependencies?.['svelte-check']).toBe('^4.8.0');
+				expect((await collectTasks(lib)).map((t) => t.id)).not.toContain('add-types');
+				expect((await createWorkspace({ cwd: root })).dependencyVersion('svelte-check')).toBe(
+					'4.7.5'
+				);
+			}
+		)
+	);
+
+	test(
+		'does not clean up native packages if updating a shared YAML anchor fails',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					scripts: { check: 'svelte-check --tsgo' },
+					devDependencies: { svelte: 'catalog:', '@typescript/native': 'npm:typescript@^7.1.0' }
+				}),
+				'pnpm-workspace.yaml': 'catalog: &shared\n  svelte: ^5.50.0\ncatalogs:\n  stable: *shared\n'
+			},
+			async (cwd) => {
+				const { source } = loadPackageJson(cwd);
+				await expect(runTasks(cwd, await collectTasks(cwd))).rejects.toThrow('YAML anchor');
+				expect(loadPackageJson(cwd).source).toBe(source);
+			}
+		)
+	);
+
+	test('leaves dependencies, native packages and config untouched when tsrs cannot be resolved', async () => {
+		const files = {
+			'package.json': JSON.stringify({
+				scripts: { check: 'svelte-check --tsgo' },
+				devDependencies: {
+					'@typescript/native-preview': '7.0.0-dev.20260707.2',
+					svelte: 'catalog:',
+					typescript: '^6.0.0',
+					tsrs: 'catalog:'
+				}
+			}),
+			'pnpm-workspace.yaml': 'catalog:\n  svelte: ^5.50.0\n',
+			'tsconfig.json': '{}'
+		};
+		await withTempProject(files, async (cwd) => {
+			await expect(runTasks(cwd, await collectTasks(cwd))).rejects.toThrow('tsrs');
+			for (const [file, source] of Object.entries(files)) {
+				expect(fs.readFileSync(path.join(cwd, file), 'utf8')).toBe(source);
+			}
+		})();
+	});
+
 	test('throws when neither svelte nor @sveltejs/kit is in package.json', () => {
 		expect(() =>
 			typescript7Migration.setup({
 				cwd: '.',
 				pkg: { name: 'app', version: '0.0.1' },
+				dependencyVersion: () => '5.60.0',
 				requires: () => {}
 			})
 		).toThrow('svelte');
 	});
+
+	test(
+		'checks upper-bound-only ranges whose minimum major is zero',
+		withTempProject(
+			{
+				'package.json': JSON.stringify({
+					devDependencies: { svelte: '<4.0.0', '@sveltejs/kit': '<3' }
+				})
+			},
+			async (cwd) => {
+				const required: string[] = [];
+				const { dependencyVersion } = await createWorkspace({ cwd });
+				await typescript7Migration.setup({
+					cwd,
+					pkg: loadPackageJson(cwd).data,
+					dependencyVersion,
+					requires: (id) => required.push(id)
+				});
+				expect(required).toEqual(['svelte-5', 'sveltekit-3']);
+			}
+		)
+	);
 
 	test('requires svelte-5 when svelte is below version 5', () => {
 		const required: string[] = [];
 		typescript7Migration.setup({
 			cwd: '.',
 			pkg: { name: 'app', version: '0.0.1', devDependencies: { svelte: '^4.2.0' } },
+			dependencyVersion: (name) => (name === 'svelte' ? '4.2.0' : '2.0.0'),
 			requires: (id) => required.push(id)
 		});
 		expect(required).toEqual(['svelte-5']);
@@ -1699,6 +1889,7 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				version: '0.0.1',
 				devDependencies: { svelte: '^5.55.0', '@sveltejs/kit': '^2.20.0' }
 			},
+			dependencyVersion: (name) => (name === 'svelte' ? '5.55.0' : '2.20.0'),
 			requires: (id) => required.push(id)
 		});
 		expect(required).toEqual(['sveltekit-3']);
@@ -1711,6 +1902,7 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				version: '0.0.1',
 				devDependencies: { svelte: '^5.55.0', '@sveltejs/kit': '^3.0.0' }
 			},
+			dependencyVersion: (name) => (name === 'svelte' ? '5.55.0' : '3.0.0'),
 			requires: (id) => requiredV3.push(id)
 		});
 		expect(requiredV3).toEqual([]);
@@ -1735,11 +1927,7 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				'src/routes/+page.ts': `export function load(event) {\n\treturn { event };\n}\n`
 			},
 			async (cwd) => {
-				const tasks: TaskWithOptions[] = [];
-				await typescript7Migration.collect({
-					cwd,
-					tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
-				});
+				const tasks = await collectTasks(cwd);
 				expect(tasks.map((t) => t.id)).toEqual(['package-json', 'tsconfig']);
 
 				const modified = await runTasks(cwd, tasks);
@@ -1787,11 +1975,7 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				'src/routes/+page.ts': `export function load({ params }) {\n\treturn { slug: params.slug };\n}\n`
 			},
 			async (cwd) => {
-				const tasks: TaskWithOptions[] = [];
-				await typescript7Migration.collect({
-					cwd,
-					tasks: { add: (task, options) => tasks.push({ ...task, ...options }) }
-				});
+				const tasks = await collectTasks(cwd);
 				expect(tasks.map((t) => t.id)).toEqual(['package-json', 'tsconfig', 'add-types']);
 
 				const firstRun = await runTasks(cwd, tasks);
