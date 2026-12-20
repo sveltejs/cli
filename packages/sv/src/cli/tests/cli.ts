@@ -349,7 +349,10 @@ describe('--package-manager', () => {
 	});
 });
 
-describe('non-interactive stdin', () => {
+// Starting the CLI twice can exceed Vitest's 5s default on Windows runners.
+const stdinOptions = process.platform === 'win32' ? { timeout: 15_000 } : {};
+
+describe('non-interactive stdin', stdinOptions, () => {
 	// `stdio: ['ignore', ...]` closes stdin: prompts can never be answered
 	const runClosedStdin = (args: string[], cwd?: string) =>
 		exec('node', [SV_BIN_PATH, ...args], {
