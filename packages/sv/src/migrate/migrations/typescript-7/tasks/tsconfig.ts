@@ -25,17 +25,13 @@ export default defineMigrationTask({
 	id: 'tsconfig',
 	description: 'Register @sveltejs/ts-content-mapper in tsconfig.json / jsconfig.json',
 	run: ({ sv, cwd, file, directory, dependencyVersion }) => {
-		if (!file.typeConfig) return;
-
-		const targetConfigs = resolveTargetConfigs(file.typeConfig);
+		const targetConfigs = configsNeedingMapper(file.typeConfig);
 		if (targetConfigs.length === 0) return;
 
 		const hasTsrs = Boolean(dependencyVersion('tsrs'));
 		const sourceDirectory = path.resolve(cwd, directory.src.replaceAll('\\', '/'));
 
 		for (const configPath of targetConfigs) {
-			if (hasSvelteContentMapper(configPath)) continue;
-
 			const relativeSource = path.relative(path.dirname(configPath), sourceDirectory);
 			const srcGlob = path.posix.join(relativeSource.replaceAll('\\', '/'), '**/*');
 
@@ -67,7 +63,8 @@ export default defineMigrationTask({
  * For solution-style roots (`"files": []` + `"references": [...]`), targets the referenced
  * app config(s) rather than the empty root config.
  */
-function resolveTargetConfigs(rootConfigPath: string): string[] {
+export function configsNeedingMapper(rootConfigPath: string | undefined): string[] {
+	if (!rootConfigPath) return [];
 	const data = readJsonConfig(rootConfigPath);
 	if (!data) return [];
 
@@ -77,7 +74,7 @@ function resolveTargetConfigs(rootConfigPath: string): string[] {
 		Array.isArray(data.references) &&
 		data.references.length > 0;
 
-	if (!isSolutionRoot) return [rootConfigPath];
+	if (!isSolutionRoot) return hasSvelteContentMapper(rootConfigPath) ? [] : [rootConfigPath];
 
 	const referencedPaths = data
 		.references!.map((ref) =>
