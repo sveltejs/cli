@@ -64,7 +64,11 @@ Migrates a Svelte 5 or SvelteKit 3 project to TypeScript 7.1 using content mappe
 
 ### `package-4`
 
-Upgrades a library from `@sveltejs/package` 3 to 4. If you're not using Svelte 5 yet, run `sv migrate svelte-5` first.
+Upgrades a library from `@sveltejs/package` 3 to 4. If you're not using Svelte 5 yet, run `sv migrate svelte-5` first. If your library uses `svelte-check` and hasn't migrated to TypeScript 7.1 yet, run `sv migrate typescript-7` to configure the Svelte content mapper before upgrading.
+
+The migration removes `typesVersions` from `package.json` because version 4 requires a module resolution mode that understands `exports`. Generated declarations take precedence over handwritten ones.
+
+Runtime files and declarations now live in separate `src/` and `types/` directories inside the package output. If you list individual files or globs in `package.json`'s `files` field, update them and run `npm pack --dry-run` to check that both directories are published.
 
 `sveltePreprocess()` handles TypeScript by default. The migration stops if it detects this in a simple configuration. Set `typescript: false` or remove `sveltePreprocess()` first. If you need to transpile TypeScript in components, use `vitePreprocess({ script: true })` instead (see the [migration guide](/docs/kit/packaging#Migrating-from-version-3-to-4)).
 
