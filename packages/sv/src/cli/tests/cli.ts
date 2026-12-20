@@ -420,6 +420,33 @@ catalog:
 		});
 	});
 
+	it('checks a catalog-backed Svelte peer without updating it', async ({ onTestFinished }) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-class-peer-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		const manifest = path.join(cwd, 'package.json');
+		const pkg = '{"peerDependencies":{"svelte":"catalog:ui"}}';
+		const catalog = path.join(cwd, 'pnpm-workspace.yaml');
+		const component = path.join(cwd, 'Widget.svelte');
+		const source = '<div class:active={true}></div>';
+		fs.writeFileSync(manifest, pkg);
+		fs.writeFileSync(component, source);
+		fs.writeFileSync(catalog, 'catalogs:\n  ui:\n    svelte: ^4.2.0\n');
+		const args = ['migrate', 'class', '--no-git-check', '--confirm', '--no-install'];
+		const blocked = await runClosedStdin(args, cwd);
+		expect(blocked.exitCode).toBe(1);
+		expect(blocked.stdout).toContain('svelte-5');
+		expect(fs.readFileSync(component, 'utf8')).toBe(source);
+
+		const compatible = 'catalogs:\n  ui:\n    svelte: ^5.16.3\n';
+		fs.writeFileSync(catalog, compatible);
+		const result = await runClosedStdin(args, cwd);
+		expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+		expect(result.stdout).not.toContain('peerDependencies.svelte');
+		expect(fs.readFileSync(component, 'utf8')).toContain('class={{ active: true }}');
+		expect(fs.readFileSync(manifest, 'utf8')).toBe(pkg);
+		expect(fs.readFileSync(catalog, 'utf8')).toBe(compatible);
+	});
+
 	it('leaves const tags intact until the Svelte catalog upgrade is confirmed', async ({
 		onTestFinished
 	}) => {
