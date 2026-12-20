@@ -39,6 +39,10 @@
 			"types": "./dist/extra/Item.svelte.d.ts",
 			"svelte": "./dist/extra/Item.svelte"
 		},
+		"./extra-no-types": {
+			"types": "./build/utils/Item.svelte.d.ts",
+			"svelte": "./build/utils/Item.svelte"
+		},
 		"./utils": "./build/utils/bar.js",
 		"./helpers": "./build/utils/helpers.js",
 		"./theme": "./theme files/theme.css",

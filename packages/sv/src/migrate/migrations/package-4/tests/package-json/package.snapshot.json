@@ -43,8 +43,12 @@
 		"./extra/theme.css": "./dist/extra/theme.css",
 		"./style.css": "./dist/src/style.css",
 		"./extra": {
-			"types": "./dist/extra/types/Item.svelte.d.ts",
+			"types": "./dist/extra/types/Item.d.svelte.ts",
 			"svelte": "./dist/extra/src/Item.svelte"
+		},
+		"./extra-no-types": {
+			"types": "./build/utils/types/Item.svelte.d.ts",
+			"svelte": "./build/utils/src/Item.svelte"
 		},
 		"./utils": "./build/utils/src/bar.js",
 		"./helpers": {
@@ -56,9 +60,6 @@
 		"./fallback": ["./dist/src/fallback.js", "./other.js"],
 		"./private/*": null,
 		"./package.json": "./package.json"
-	},
-	"typesVersions": {
-		">4.0": { "bar": ["dist/types/bar.d.ts", "legacy/bar.d.ts"] }
 	},
 	"scripts": {
 		"prepack": "svelte-kit sync && svelte-package && other-tool --output other",

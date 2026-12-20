@@ -14,7 +14,7 @@ export type Library = Package & {
 	peerDependencies?: Record<string, string>;
 	exports?: Target;
 	files?: string[];
-	typesVersions?: Record<string, Record<string, string[]>>;
+	typesVersions?: unknown;
 	types?: string;
 	typings?: string;
 	svelte?: string;
@@ -66,16 +66,7 @@ export default defineMigrationTask({
 					if (data[field]) data[field] = movePath(data[field], layout);
 				}
 				if (data.exports) data.exports = migrateEntry(data.exports, layout);
-				const exports = data.exports;
-				for (const mappings of Object.values(data.typesVersions ?? {})) {
-					for (const [key, paths] of Object.entries(mappings)) {
-						const entry =
-							exports && typeof exports === 'object' && !Array.isArray(exports)
-								? exports[`./${key}`]
-								: undefined;
-						mappings[key] = paths.map((path) => movePath(path, layout, true, isRuneModule(entry)));
-					}
-				}
+				delete data.typesVersions;
 			})
 		);
 	}
@@ -244,8 +235,7 @@ function movePath(path: string, layout: Layout, types = false, runeModule = fals
 		return path;
 	}
 
-	// Handwritten declarations are copied as-is, not emitted by TypeScript.
-	if (file.endsWith('.svelte.d.ts') && !runeModule && !fileExists(build.input, file)) {
+	if (build.types && !runeModule) {
 		file = file.replace(/\.svelte\.d\.ts$/, '.d.svelte.ts');
 	}
 	return prefix + directory + file;
