@@ -487,7 +487,7 @@ export const csr = true;`
 			)
 		).toBe(
 			`/**
- * @param {import('./$types').PageLoadEvent} arg0
+ * @param {import('./$types').PageLoadEvent} event
  */
 export function load({ params }) {
 	return { slug: params.slug };
