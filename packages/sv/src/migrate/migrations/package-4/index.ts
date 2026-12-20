@@ -9,7 +9,8 @@ import {
 	type AstTypes
 } from '@sveltejs/sv-utils';
 import { defineMigration } from '../../index.ts';
-import packageJson, { type Library } from './tasks/package-json.ts';
+import { getSvelteVersion } from '../svelte.ts';
+import packageJson from './tasks/package-json.ts';
 
 function usesSvelte5(range: string): boolean {
 	try {
@@ -115,16 +116,17 @@ export default defineMigration({
 	id: 'package-4',
 	changelog: 'https://svelte.dev/docs/kit/packaging#Migrating-from-version-3-to-4',
 	description: 'Migrate a library to @sveltejs/package 4',
-	setup: ({ cwd, pkg, requires }) => {
-		const { devDependencies, dependencies, peerDependencies }: Library = pkg;
-		if (!devDependencies?.['@sveltejs/package'] && !dependencies?.['@sveltejs/package']) {
+	setup: async (options) => {
+		const { cwd, pkg, dependencyVersion, requires } = options;
+		const deps = { ...pkg.devDependencies, ...pkg.dependencies };
+		if (!deps['@sveltejs/package']) {
 			throw new Error(
 				`${color.command('@sveltejs/package')} is not a dependency in package.json. ` +
 					`Point to a library with ${color.command('--cwd <path>')}.`
 			);
 		}
 
-		const svelte = devDependencies?.svelte ?? dependencies?.svelte ?? peerDependencies?.svelte;
+		const svelte = await getSvelteVersion(options);
 		if (!svelte || !usesSvelte5(svelte)) {
 			throw new Error(
 				`@sveltejs/package 4 requires Svelte 5. Upgrade to Svelte 5 first with ${color.command('sv migrate svelte-5')}.`
@@ -134,14 +136,13 @@ export default defineMigration({
 		checkPreprocess(cwd);
 
 		// The packager configures a content mapper for its own emit, not for svelte-check.
-		const deps = { ...devDependencies, ...dependencies };
 		const checks =
 			deps['svelte-check'] ||
 			Object.values(pkg.scripts ?? {}).some((script) => /\bsvelte-check\b/.test(script));
 		if (
 			checks &&
-			!deps['@sveltejs/ts-content-mapper'] &&
-			!isRangeWithin(deps.typescript ?? '', '>=7.1.0')
+			!dependencyVersion('@sveltejs/ts-content-mapper') &&
+			!isRangeWithin(dependencyVersion('typescript') ?? '', '>=7.1.0')
 		) {
 			if (!deps.svelte && !deps['@sveltejs/kit']) {
 				throw new Error(

@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { type Package } from '@sveltejs/sv-utils';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { prepareSvApi } from '../../../core/engine.ts';
+import { createWorkspace } from '../../../core/workspace.ts';
 import migration from './index.ts';
+import packageJson from './tasks/package-json.ts';
 
 const library = {
 	name: 'library',
@@ -10,44 +14,116 @@ const library = {
 	dependencies: { '@sveltejs/package': '^3.0.0' }
 };
 
+function setup(pkg: Package, cwd = '.', requires = vi.fn()) {
+	const dependencyVersion = (name: string) =>
+		pkg.dependencies?.[name] ?? pkg.devDependencies?.[name];
+	return migration.setup({ cwd, pkg, dependencyVersion, requires });
+}
+
 test.each(['^3.0.0', '^4.2.0', '<5', 'latest', undefined])(
 	'requires Svelte 5 before migrating Svelte %s',
-	(svelte) => {
+	async (svelte) => {
 		const pkg = { ...library, devDependencies: svelte ? { svelte } : undefined };
-		expect(() =>
-			migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires: vi.fn() })
-		).toThrow('sv migrate svelte-5');
+		await expect(setup(pkg)).rejects.toThrow('sv migrate svelte-5');
 	}
 );
 
-test('accepts a library with Svelte 5 as a peer dependency', () => {
+test('accepts a library with Svelte 5 as a peer dependency', async () => {
 	const pkg = { ...library, peerDependencies: { svelte: '^5.0.0' } };
-	expect(() =>
-		migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires: vi.fn() })
-	).not.toThrow();
+	await expect(setup(pkg)).resolves.toBeUndefined();
 });
 
-test('requires the TypeScript migration before upgrading a library using svelte-check', () => {
+test('requires the TypeScript migration before upgrading a library using svelte-check', async () => {
 	const requires = vi.fn();
 	const pkg = {
 		...library,
 		devDependencies: { svelte: '^5.0.0', typescript: '^6.0.0', 'svelte-check': '^4.8.1' }
 	};
-	migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires });
+	await setup(pkg, '.', requires);
 	expect(requires).toHaveBeenCalledWith('typescript-7');
 
 	requires.mockClear();
 	pkg.devDependencies.typescript = '^7.1.0';
-	migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires });
+	await setup(pkg, '.', requires);
+	expect(requires).not.toHaveBeenCalled();
+});
+
+function tempDir() {
+	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-package-4-'));
+	onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+	return cwd;
+}
+
+test('defers entry point edits until catalog updates are confirmed', async () => {
+	const cwd = tempDir();
+	const pkg = {
+		...library,
+		dependencies: { '@sveltejs/package': 'catalog:' },
+		devDependencies: { svelte: 'catalog:', typescript: 'catalog:' },
+		exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } }
+	};
+	const manifest = path.join(cwd, 'package.json');
+	fs.writeFileSync(manifest, JSON.stringify(pkg));
+	fs.writeFileSync(
+		path.join(cwd, 'pnpm-workspace.yaml'),
+		`catalog:
+  svelte: ^5.59.0
+  '@sveltejs/package': ^3.0.0
+  typescript: ^6.0.0
+`
+	);
+	async function run(confirm: boolean) {
+		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
+		await migration.setup({ ...workspace, pkg, requires: vi.fn() });
+		const { sv, finalize } = prepareSvApi(workspace, {
+			deferWrites: packageJson.deferWrites,
+			confirmCatalogUpdates: () => confirm
+		});
+		await packageJson.run({ ...workspace, sv });
+		return finalize();
+	}
+	await expect(run(false)).rejects.toThrow('Catalog update cancelled');
+	expect(fs.readFileSync(manifest, 'utf8')).toBe(JSON.stringify(pkg));
+	await run(true);
+	const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
+	expect(workspace.dependencyVersion('@sveltejs/package')).toBe('4.0.0');
+	expect(workspace.dependencyVersion('typescript')).toBe('7.1.0');
+	expect(JSON.parse(fs.readFileSync(manifest, 'utf8'))).toEqual({
+		...pkg,
+		exports: { '.': { types: './dist/types/index.d.ts', default: './dist/src/index.js' } }
+	});
+	const migrated = fs.readFileSync(manifest, 'utf8');
+	await run(false);
+	expect(fs.readFileSync(manifest, 'utf8')).toBe(migrated);
+});
+
+test('accepts a workspace member that already migrated using inherited TypeScript dependencies', async () => {
+	const root = tempDir();
+	const cwd = path.join(root, 'lib');
+	fs.mkdirSync(cwd);
+	fs.writeFileSync(
+		path.join(root, 'package.json'),
+		JSON.stringify({
+			workspaces: ['lib'],
+			devDependencies: { typescript: '^7.1.0', '@sveltejs/ts-content-mapper': '^0.2.1' }
+		})
+	);
+	const pkg = {
+		...library,
+		devDependencies: { svelte: '^5.60.0' },
+		scripts: { check: 'svelte-check' }
+	};
+	fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify(pkg));
+	const workspace = await createWorkspace({ cwd, packageManager: 'npm' });
+	const requires = vi.fn();
+	await migration.setup({ ...workspace, pkg, requires });
 	expect(requires).not.toHaveBeenCalled();
 });
 
 function setupWithConfig(source: string, file = 'svelte.config.js') {
-	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-package-4-'));
-	onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+	const cwd = tempDir();
 	fs.writeFileSync(path.join(cwd, file), source);
-	const pkg = { ...library, devDependencies: { svelte: '^5.0.0' } };
-	return () => migration.setup({ cwd, dependencyVersion: () => undefined, pkg, requires: vi.fn() });
+	return setup({ ...library, devDependencies: { svelte: '^5.0.0' } }, cwd);
 }
 
 test.each([
@@ -55,24 +131,24 @@ test.each([
 	'preprocess({ scss: true })',
 	'preprocess({ typescript: true })',
 	'[other(), preprocess({ typescript: {} })]'
-])('blocks TypeScript preprocessing with %s', (expression) => {
+])('blocks TypeScript preprocessing with %s', async (expression) => {
 	const setup = setupWithConfig(`import preprocess from 'svelte-preprocess';
 			const config = { preprocess: ${expression} };
 			export default config;`);
-	expect(setup).toThrow(/svelte\.config\.js.*typescript: false.*vitePreprocess/);
+	await expect(setup).rejects.toThrow(/svelte\.config\.js.*typescript: false.*vitePreprocess/);
 });
 
-test('detects aliased sveltePreprocess in the SvelteKit Vite plugin', () => {
+test('detects aliased sveltePreprocess in the SvelteKit Vite plugin', async () => {
 	const setup = setupWithConfig(
 		`import { sveltePreprocess as prep } from 'svelte-preprocess';
 		import { sveltekit } from '@sveltejs/kit/vite';
 		export default { plugins: [sveltekit({ preprocess: prep() })] };`,
 		'vite.config.ts'
 	);
-	expect(setup).toThrow(/vite\.config\.ts.*typescript: false.*prep\(\)/);
+	await expect(setup).rejects.toThrow(/vite\.config\.ts.*typescript: false.*prep\(\)/);
 });
 
-test('detects sveltePreprocess in the standalone Svelte Vite plugin', () => {
+test('detects sveltePreprocess in the standalone Svelte Vite plugin', async () => {
 	const setup = setupWithConfig(
 		`import { defineConfig } from 'vite';
 		import { sveltePreprocess } from 'svelte-preprocess';
@@ -81,13 +157,13 @@ test('detects sveltePreprocess in the standalone Svelte Vite plugin', () => {
 		export default defineConfig({ plugins });`,
 		'vite.config.js'
 	);
-	expect(setup).toThrow(/vite\.config\.js.*typescript: false/);
+	await expect(setup).rejects.toThrow(/vite\.config\.js.*typescript: false/);
 });
 
-test('detects the standalone TypeScript preprocessor', () => {
+test('detects the standalone TypeScript preprocessor', async () => {
 	const setup = setupWithConfig(`import { typescript } from 'svelte-preprocess';
 		export default { preprocess: typescript() };`);
-	expect(setup).toThrow('Remove typescript()');
+	await expect(setup).rejects.toThrow('Remove typescript()');
 });
 
 test.each([
@@ -96,15 +172,13 @@ test.each([
 	'sveltePreprocess(options)',
 	'sveltePreprocess({ ...options })',
 	'sveltePreprocess({ typescript: enabled })'
-])('leaves disabled, unrelated or dynamic preprocessing alone: %s', (expression) => {
+])('leaves disabled, unrelated or dynamic preprocessing alone: %s', async (expression) => {
 	const setup = setupWithConfig(`import { sveltePreprocess, scss } from 'svelte-preprocess';
 			export default { preprocess: ${expression} };`);
-	expect(setup).not.toThrow();
+	await expect(setup).resolves.toBeUndefined();
 });
 
-test('rejects projects without @sveltejs/package', () => {
+test('rejects projects without @sveltejs/package', async () => {
 	const pkg = { ...library, dependencies: { svelte: '^5.0.0' } };
-	expect(() =>
-		migration.setup({ cwd: '.', dependencyVersion: () => undefined, pkg, requires: vi.fn() })
-	).toThrow('@sveltejs/package');
+	await expect(setup(pkg)).rejects.toThrow('@sveltejs/package');
 });

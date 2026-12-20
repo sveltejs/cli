@@ -4,6 +4,12 @@
 	"svelte": "./dist/src/index.js",
 	"main": "dist/src/index.js",
 	"module": "./dist/src/index.js",
+	"sideEffects": [
+		"./dist/src/bar.js",
+		"dist/src/style.css",
+		"./dist/post.css",
+		"**/*.css"
+	],
 	"exports": {
 		".": {
 			"types": "./dist/types/index.d.ts",
@@ -25,6 +31,21 @@
 		"./options": {
 			"types": "./dist/types/types/options.d.ts",
 			"default": "./dist/src/types/options.js"
+		},
+		"./post.css": "./dist/post.css",
+		"./raw/*": {
+			"types": "./dist/types/*",
+			"default": "./dist/src/*"
+		},
+		"./types": { "types": "./dist/types/store.svelte.d.ts" },
+		"./components-raw/*": { "types": "./dist/types/components/*.d.ts", "svelte": {
+			"types": "./dist/types/components/*",
+			"default": "./dist/src/components/*"
+		} },
+		"./nested": { "import": { "types": "./dist/types/bar.d.ts", "default": "./dist/src/bar.js" }, "require": null },
+		"./esm-module": {
+			"types": "./dist/types/util.d.mts",
+			"default": "./dist/src/util.mjs"
 		},
 		"./bar": {
 			"types": "./dist/types/bar.d.ts",
@@ -55,13 +76,26 @@
 			"types": "./build/utils/types/helpers.d.ts",
 			"default": "./build/utils/src/helpers.js"
 		},
+		"./helpers/*": {
+			"types": "./build/utils/types/*",
+			"default": "./build/utils/src/*"
+		},
+		"./Custom": { "svelte": "./dist/src/Custom.svelte" },
 		"./theme": "./theme files/src/theme.css",
 		"./other": "./other/index.js",
-		"./fallback": ["./dist/src/fallback.js", "./other.js"],
+		"./fallback": [{
+			"types": "./dist/types/bar.d.ts",
+			"default": "./dist/src/bar.js"
+		}, "./other.js"],
 		"./private/*": null,
-		"./package.json": "./package.json"
+		"./package.json": "./package.json",
+		"./components-raw/*.svelte": {
+			"types": "./dist/types/components/*.d.svelte.ts",
+			"svelte": "./dist/src/components/*.svelte"
+		}
 	},
 	"scripts": {
+		"dev": "svelte-package --no-types --watch",
 		"prepack": "svelte-kit sync && svelte-package && other-tool --output other",
 		"extra": "svelte-package --preserve-output -i extras -o ./dist/extra/",
 		"build": "pnpm exec svelte-package --no-types --output=build/utils && svelte-package --no-types -p -i extras -o build/utils && svelte-package --output 'theme files'"

@@ -4,6 +4,7 @@
 	"svelte": "./dist/index.js",
 	"main": "dist/index.js",
 	"module": "./dist/index.js",
+	"sideEffects": ["./dist/bar.js", "dist/style.css", "./dist/post.css", "**/*.css"],
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
@@ -26,6 +27,12 @@
 			"types": "./dist/types/options.d.ts",
 			"default": "./dist/types/options.js"
 		},
+		"./post.css": "./dist/post.css",
+		"./raw/*": "./dist/*",
+		"./types": { "types": "./dist/store.svelte.d.ts" },
+		"./components-raw/*": { "types": "./dist/components/*.d.ts", "svelte": "./dist/components/*" },
+		"./nested": { "import": { "default": "./dist/bar.js" }, "require": null },
+		"./esm-module": "./dist/util.mjs",
 		"./bar": "./dist/bar.js",
 		"./conditional": {
 			"svelte": "./dist/bar.js",
@@ -45,9 +52,11 @@
 		},
 		"./utils": "./build/utils/bar.js",
 		"./helpers": "./build/utils/helpers.js",
+		"./helpers/*": "./build/utils/*",
+		"./Custom": { "svelte": "./dist/Custom.svelte" },
 		"./theme": "./theme files/theme.css",
 		"./other": "./other/index.js",
-		"./fallback": ["./dist/fallback.js", "./other.js"],
+		"./fallback": ["./dist/bar.js", "./other.js"],
 		"./private/*": null,
 		"./package.json": "./package.json"
 	},
@@ -55,6 +64,7 @@
 		">4.0": { "bar": ["dist/bar.d.ts", "legacy/bar.d.ts"] }
 	},
 	"scripts": {
+		"dev": "svelte-package --no-types --watch",
 		"prepack": "svelte-kit sync && svelte-package && other-tool --output other",
 		"extra": "svelte-package --preserve-output -i extras -o ./dist/extra/",
 		"build": "pnpm exec svelte-package --no-types --output=build/utils && svelte-package --no-types -p -i extras -o build/utils && svelte-package --output 'theme files'"
