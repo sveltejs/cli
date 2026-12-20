@@ -21,26 +21,36 @@
 			"types": "./dist/stores/*.svelte.d.ts",
 			"import": { "default": "./dist/stores/*.svelte.js" }
 		},
+		"./options": {
+			"types": "./dist/types/options.d.ts",
+			"default": "./dist/types/options.js"
+		},
+		"./bar": "./dist/bar.js",
+		"./extra/theme.css": "./dist/extra/theme.css",
 		"./style.css": "./dist/style.css",
 		"./extra": {
 			"types": "./dist/extra/Item.svelte.d.ts",
 			"svelte": "./dist/extra/Item.svelte"
 		},
-		"./utils": "./build/utils/index.js",
+		"./utils": "./build/utils/bar.js",
+		"./helpers": "./build/utils/helpers.js",
 		"./theme": "./theme files/theme.css",
 		"./other": "./other/index.js",
 		"./fallback": ["./dist/fallback.js", "./other.js"],
 		"./private/*": null,
 		"./package.json": "./package.json"
 	},
+	"typesVersions": {
+		">4.0": { "bar": ["dist/bar.d.ts", "legacy/bar.d.ts"] }
+	},
 	"scripts": {
 		"prepack": "svelte-kit sync && svelte-package && other-tool --output other",
-		"extra": "svelte-package -i extras -o ./dist/extra/",
-		"build": "pnpm exec svelte-package --output=build/utils && svelte-package --output 'theme files'"
+		"extra": "svelte-package --preserve-output -i extras -o ./dist/extra/",
+		"build": "pnpm exec svelte-package --no-types --output=build/utils && svelte-package --no-types -p -i extras -o build/utils && svelte-package --output 'theme files'"
 	},
 	"devDependencies": {
-		"@sveltejs/package": "^3.0.3",
+		"@sveltejs/package": "<4",
 		"svelte": "^5.57.3",
-		"typescript": "^6.0.3"
+		"typescript": "<7.1"
 	}
 }

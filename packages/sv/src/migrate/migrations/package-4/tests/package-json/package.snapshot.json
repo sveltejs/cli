@@ -21,22 +21,38 @@
 			"types": "./dist/types/stores/*.svelte.d.ts",
 			"import": { "default": "./dist/src/stores/*.svelte.js" }
 		},
+		"./options": {
+			"types": "./dist/types/types/options.d.ts",
+			"default": "./dist/src/types/options.js"
+		},
+		"./bar": {
+			"types": "./dist/types/bar.d.ts",
+			"default": "./dist/src/bar.js"
+		},
+		"./extra/theme.css": "./dist/extra/theme.css",
 		"./style.css": "./dist/src/style.css",
 		"./extra": {
-			"types": "./dist/extra/types/Item.d.svelte.ts",
+			"types": "./dist/extra/types/Item.svelte.d.ts",
 			"svelte": "./dist/extra/src/Item.svelte"
 		},
-		"./utils": "./build/utils/src/index.js",
+		"./utils": "./build/utils/src/bar.js",
+		"./helpers": {
+			"types": "./build/utils/types/helpers.d.ts",
+			"default": "./build/utils/src/helpers.js"
+		},
 		"./theme": "./theme files/src/theme.css",
 		"./other": "./other/index.js",
 		"./fallback": ["./dist/src/fallback.js", "./other.js"],
 		"./private/*": null,
 		"./package.json": "./package.json"
 	},
+	"typesVersions": {
+		">4.0": { "bar": ["dist/types/bar.d.ts", "legacy/bar.d.ts"] }
+	},
 	"scripts": {
 		"prepack": "svelte-kit sync && svelte-package && other-tool --output other",
-		"extra": "svelte-package -i extras -o ./dist/extra/",
-		"build": "pnpm exec svelte-package --output=build/utils && svelte-package --output 'theme files'"
+		"extra": "svelte-package --preserve-output -i extras -o ./dist/extra/",
+		"build": "pnpm exec svelte-package --no-types --output=build/utils && svelte-package --no-types -p -i extras -o build/utils && svelte-package --output 'theme files'"
 	},
 	"devDependencies": {
 		"@sveltejs/package": "^4.0.0",

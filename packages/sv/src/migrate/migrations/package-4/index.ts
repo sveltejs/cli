@@ -1,4 +1,13 @@
-import { color, js, minVersion, svelteConfig, type AstTypes } from '@sveltejs/sv-utils';
+import {
+	color,
+	isRangeWithin,
+	js,
+	loadFile,
+	minVersion,
+	parse,
+	svelteConfig,
+	type AstTypes
+} from '@sveltejs/sv-utils';
 import { defineMigration } from '../../index.ts';
 import packageJson, { type Library } from './tasks/package-json.ts';
 
@@ -22,10 +31,54 @@ function autoProcessesTypeScript(call: AstTypes.CallExpression): boolean {
 	return !ts || ts.type === 'ObjectExpression' || (ts.type === 'Literal' && ts.value === true);
 }
 
+// svelteConfig.read handles svelte.config and sveltekit(), but the packager also
+// reads inline options from the standalone Svelte Vite plugin.
+function standaloneConfig(cwd: string) {
+	for (const ext of ['js', 'mjs', 'ts', 'cjs', 'mts', 'cts']) {
+		const path = `vite.config.${ext}`;
+		const source = loadFile(cwd, path);
+		if (!source) continue;
+		let ast;
+		try {
+			({ ast } = parse.script(source));
+		} catch {
+			// An unparseable Vite config shouldn't hide a static svelte.config.
+			return;
+		}
+		const binding = js.imports
+			.bindings(ast, { from: '@sveltejs/vite-plugin-svelte', name: 'svelte' })
+			.find((b) => !b.isType);
+		if (!binding) return;
+		const vite = js.vite.getConfig(ast);
+		if (vite.type !== 'ObjectExpression') return;
+		const plugins = js.vite.configProperty(ast, vite, {
+			name: 'plugins',
+			fallback: js.array.create()
+		});
+		if (plugins?.type !== 'ArrayExpression') return;
+		for (const plugin of plugins.elements) {
+			if (
+				plugin?.type !== 'CallExpression' ||
+				plugin.callee.type !== 'Identifier' ||
+				plugin.callee.name !== binding.local
+			)
+				continue;
+			const config = plugin.arguments[0];
+			if (
+				config?.type === 'ObjectExpression' &&
+				js.object.findProperty(config, { name: 'preprocess' })
+			) {
+				return { ast, config, location: { path } };
+			}
+		}
+		return;
+	}
+}
+
 function checkPreprocess(cwd: string) {
 	let config;
 	try {
-		config = svelteConfig.read(cwd);
+		config = standaloneConfig(cwd) ?? svelteConfig.read(cwd);
 	} catch {
 		// Don't execute dynamic configs to determine which preprocessors are enabled.
 		return;
@@ -62,7 +115,7 @@ export default defineMigration({
 	id: 'package-4',
 	changelog: 'https://svelte.dev/docs/kit/packaging#Migrating-from-version-3-to-4',
 	description: 'Migrate a library to @sveltejs/package 4',
-	setup: ({ cwd, pkg }) => {
+	setup: ({ cwd, pkg, requires }) => {
 		const { devDependencies, dependencies, peerDependencies }: Library = pkg;
 		if (!devDependencies?.['@sveltejs/package'] && !dependencies?.['@sveltejs/package']) {
 			throw new Error(
@@ -79,6 +132,24 @@ export default defineMigration({
 		}
 
 		checkPreprocess(cwd);
+
+		// The packager configures a content mapper for its own emit, not for svelte-check.
+		const deps = { ...devDependencies, ...dependencies };
+		const checks =
+			deps['svelte-check'] ||
+			Object.values(pkg.scripts ?? {}).some((script) => /\bsvelte-check\b/.test(script));
+		if (
+			checks &&
+			!deps['@sveltejs/ts-content-mapper'] &&
+			!isRangeWithin(deps.typescript ?? '', '>=7.1.0')
+		) {
+			if (!deps.svelte && !deps['@sveltejs/kit']) {
+				throw new Error(
+					`Add Svelte 5 as a devDependency and run ${color.command('sv migrate typescript-7')} to configure svelte-check first.`
+				);
+			}
+			requires('typescript-7');
+		}
 	},
 	collect: ({ tasks }) => {
 		tasks.add(packageJson, { prerequisite: true });

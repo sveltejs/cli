@@ -25,6 +25,21 @@ test('accepts a library with Svelte 5 as a peer dependency', () => {
 	expect(() => migration.setup({ cwd: '.', pkg, requires: vi.fn() })).not.toThrow();
 });
 
+test('requires the TypeScript migration before upgrading a library using svelte-check', () => {
+	const requires = vi.fn();
+	const pkg = {
+		...library,
+		devDependencies: { svelte: '^5.0.0', typescript: '^6.0.0', 'svelte-check': '^4.8.1' }
+	};
+	migration.setup({ cwd: '.', pkg, requires });
+	expect(requires).toHaveBeenCalledWith('typescript-7');
+
+	requires.mockClear();
+	pkg.devDependencies.typescript = '^7.1.0';
+	migration.setup({ cwd: '.', pkg, requires });
+	expect(requires).not.toHaveBeenCalled();
+});
+
 function setupWithConfig(source: string, file = 'svelte.config.js') {
 	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-package-4-'));
 	onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -53,6 +68,18 @@ test('detects aliased sveltePreprocess in the SvelteKit Vite plugin', () => {
 		'vite.config.ts'
 	);
 	expect(setup).toThrow(/vite\.config\.ts.*typescript: false.*prep\(\)/);
+});
+
+test('detects sveltePreprocess in the standalone Svelte Vite plugin', () => {
+	const setup = setupWithConfig(
+		`import { defineConfig } from 'vite';
+		import { sveltePreprocess } from 'svelte-preprocess';
+		import { svelte as plugin } from '@sveltejs/vite-plugin-svelte';
+		const plugins = [plugin({ preprocess: sveltePreprocess() })];
+		export default defineConfig({ plugins });`,
+		'vite.config.js'
+	);
+	expect(setup).toThrow(/vite\.config\.js.*typescript: false/);
 });
 
 test('detects the standalone TypeScript preprocessor', () => {
