@@ -11,7 +11,6 @@ type LocalPackage = {
 	pkg: Package & {
 		optionalDependencies?: Record<string, string>;
 		peerDependencies?: Record<string, string>;
-		exports?: unknown;
 	};
 };
 
@@ -34,7 +33,7 @@ function resolveDependency(
 ): LocalPackage | undefined {
 	const workspace = spec.startsWith('workspace:');
 	const target = workspace ? spec.slice('workspace:'.length) : spec;
-	const localPath = target.replace(/^(file|link):/, '');
+	const localPath = target.replace(/^(file|link|portal):/, '');
 	if (localPath !== target || /^\.{1,2}[/\\]/.test(localPath)) {
 		return readPackage(path.resolve(parent.source ?? parent.directory, localPath));
 	}
@@ -81,31 +80,10 @@ function readWorkspace(root: string) {
 	return packages;
 }
 
-// A barrel like ./src/lib/index.ts can import components anywhere under src.
-// Use the top-level directory as a hint, not just the exported files themselves.
-function exportRoots(exports: unknown): Set<string> | undefined {
-	const roots = new Set<string>();
-	function visit(target: unknown) {
-		if (typeof target === 'string' && target.startsWith('./')) {
-			const [first, rest] = target.slice(2).split('/');
-			// A root entry point or wildcard can reach any directory in the package.
-			if (first.includes('*') || (!rest && /\.(?:svelte|[cm]?[jt]sx?)$/.test(first)))
-				roots.add('*');
-			else roots.add(first);
-		} else if (target && typeof target === 'object') {
-			for (const value of Object.values(target)) visit(value);
-		}
-	}
-	visit(exports);
-	return roots.size && !roots.has('*') ? roots : undefined;
-}
-
+// A package's exports can re-export components outside the entry point's directory.
 // Never widen a glob across a package boundary or a declaration-backed component.
 // TypeScript prefers mapped implementations over their public declarations.
-function sourceGlobs(
-	directory: string,
-	pkg?: LocalPackage['pkg']
-): { globs: string[]; canGlob: boolean } {
+function sourceGlobs(directory: string, root = true): { globs: string[]; canGlob: boolean } {
 	let entries: fs.Dirent[];
 	try {
 		entries = fs.readdirSync(directory, { withFileTypes: true });
@@ -114,7 +92,7 @@ function sourceGlobs(
 		return { globs: [], canGlob: false };
 	}
 	const names = new Set(entries.map((entry) => entry.name));
-	if (!pkg && names.has('package.json')) {
+	if (!root && names.has('package.json')) {
 		// Build tools sometimes emit a manifest just to set the module format.
 		const nested = readPackage(directory, true)?.pkg;
 		if (!nested || !('type' in nested) || Object.keys(nested).length !== 1) {
@@ -123,18 +101,17 @@ function sourceGlobs(
 	}
 
 	const globs: string[] = [];
-	const roots = pkg && exportRoots(pkg.exports);
-	let canGlob = !pkg;
+	let canGlob = !root;
 	for (const entry of entries) {
 		const name = entry.name;
-		if (name.startsWith('.') || (roots && !roots.has(name))) continue;
+		if (name.startsWith('.')) continue;
 		if (name === 'node_modules') {
 			canGlob = false;
 			continue;
 		}
 		const file = path.join(directory, name);
 		if (entry.isDirectory()) {
-			const child = sourceGlobs(file);
+			const child = sourceGlobs(file, false);
 			globs.push(...child.globs);
 			if (!child.canGlob) canGlob = false;
 		} else if (/\.svelte(?:\.[jt]s)?$/.test(name)) {
@@ -171,11 +148,12 @@ export function workspaceSourceGlobs(cwd: string, packageManager: AgentName): st
 	const app = readPackage(cwd);
 	if (!app) return [];
 
-	const root = findWorkspaceRoot(app.directory, packageManager);
+	cwd = app.directory;
+	const root = findWorkspaceRoot(cwd, packageManager);
 	const packages = readWorkspace(root);
-	const dependencies = new Map([[app.directory, app]]);
-	// Map iteration visits newly added dependencies once, even through aliases or cycles.
-	for (const parent of dependencies.values()) {
+	const dependencies = new Map<string, LocalPackage>();
+
+	function collect(parent: LocalPackage, seen?: Set<string>) {
 		const { pkg } = parent;
 		const specs = {
 			...pkg.peerDependencies,
@@ -184,9 +162,10 @@ export function workspaceSourceGlobs(cwd: string, packageManager: AgentName): st
 			...pkg.optionalDependencies
 		};
 		for (const [name, spec] of Object.entries(specs)) {
-			if (typeof spec !== 'string') continue;
+			if (typeof spec !== 'string' || seen?.has(name)) continue;
+			seen?.add(name);
 			const dependency = resolveDependency(parent, name, spec, packages);
-			if (!dependency || dependency.directory === app.directory) continue;
+			if (!dependency || dependency.directory === cwd) continue;
 			dependencies.set(dependency.directory, dependency);
 			if (!spec.startsWith('file:')) continue;
 			const copy = installedCopy(root, parent.directory, name);
@@ -194,11 +173,29 @@ export function workspaceSourceGlobs(cwd: string, packageManager: AgentName): st
 		}
 	}
 
+	// As in createWorkspace, nearer manifests take precedence. Keep the declaring
+	// directory for relative paths, but don't scan an ancestor as a dependency.
+	const seen = new Set<string>();
+	for (const directory of walk.up(cwd, { last: root })) {
+		const parent = directory === cwd ? app : readPackage(directory);
+		if (parent) collect(parent, seen);
+	}
+
+	// Map iteration visits newly added dependencies once, even through aliases or cycles.
 	const globs = new Set<string>();
-	dependencies.delete(app.directory);
-	// Copies can have their own declarations, so inspect them independently.
-	for (const { directory, pkg } of dependencies.values()) {
-		for (const glob of sourceGlobs(directory, pkg).globs) globs.add(glob);
+	for (const dependency of dependencies.values()) {
+		collect(dependency);
+		for (const glob of sourceGlobs(dependency.directory).globs) {
+			// The migration can upgrade several pnpm peers. Keep the file: source
+			// and peer names, but don't pin their pre-migration versions.
+			globs.add(
+				dependency.source
+					? glob.replace(/@file\+[^/\\]+(?=[/\\]node_modules[/\\])/g, (segment) =>
+							segment.replace(/(_@?[^@]+@)\d+\.\d+\.\d+[^_]*/g, '$1*')
+						)
+					: glob
+			);
+		}
 	}
 	return [...globs].sort();
 }
