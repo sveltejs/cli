@@ -73,6 +73,12 @@ export default defineMigrationTask({
  */
 export function configsNeedingMapper(rootConfigPath: string | undefined): string[] {
 	if (!rootConfigPath) return [];
+	return resolveTargetConfigs(rootConfigPath).filter(
+		(configPath) => !hasSvelteContentMapper(configPath)
+	);
+}
+
+function resolveTargetConfigs(rootConfigPath: string): string[] {
 	const data = readJsonConfig(rootConfigPath);
 	if (!data) return [];
 
@@ -82,7 +88,7 @@ export function configsNeedingMapper(rootConfigPath: string | undefined): string
 		Array.isArray(data.references) &&
 		data.references.length > 0;
 
-	if (!isSolutionRoot) return hasSvelteContentMapper(rootConfigPath) ? [] : [rootConfigPath];
+	if (!isSolutionRoot) return [rootConfigPath];
 
 	const referencedPaths = data
 		.references!.map((ref) =>
