@@ -1166,6 +1166,325 @@ describe('package-json task', () => {
 });
 
 describe('tsconfig task', () => {
+	test(
+		'includes Svelte sources from referenced pnpm workspace packages relative to the target config',
+		withTempProject(
+			{
+				'pnpm-workspace.yaml': `packages:
+  - 'apps/*'
+  - 'packages/*'
+  - '!packages/excluded'
+catalog:
+  svelte: ^5.60.0
+  tsrs: ^7.1.0
+  shared: ^1.0.0`,
+				'apps/web/package.json': JSON.stringify({
+					name: 'web',
+					dependencies: { ui: 'workspace:@org/ui@^', svelte: 'catalog:', external: '^1.0.0' },
+					devDependencies: { icons: 'workspace:*', excluded: 'workspace:*', tsrs: 'catalog:' }
+				}),
+				'apps/web/tsconfig.json': JSON.stringify({
+					files: [],
+					references: [{ path: './config/app.json' }]
+				}),
+				'apps/web/config/app.json': JSON.stringify({ include: ['../src/**/*.svelte'] }),
+				'packages/components/package.json': JSON.stringify({
+					name: '@org/ui',
+					dependencies: { icons: 'workspace:*', shared: 'catalog:' },
+					optionalDependencies: { icons: 'workspace:extra-icons@*', missing: 'workspace:*' }
+				}),
+				'packages/components/src/lib/Button.svelte': '',
+				'packages/components/src/Card.svelte': '',
+				'packages/components/node_modules/other/Other.svelte': '',
+				'packages/components/dist/Button.svelte': '',
+				'packages/components/dist/Button.svelte.d.ts': '',
+				'packages/icons/package.json': JSON.stringify({ name: 'icons' }),
+				'packages/icons/Icon.svelte': '',
+				'packages/extra-icons/package.json': JSON.stringify({ name: 'extra-icons' }),
+				'packages/extra-icons/Icon.svelte': '',
+				'packages/shared/package.json': JSON.stringify({
+					name: 'shared',
+					dependencies: { '@org/ui': 'workspace:*' }
+				}),
+				'packages/shared/lib/state.svelte.ts': '',
+				'packages/external/package.json': JSON.stringify({ name: 'external' }),
+				'packages/external/src/External.svelte': '',
+				'packages/excluded/package.json': JSON.stringify({ name: 'excluded' }),
+				'packages/excluded/src/Excluded.svelte': ''
+			},
+			async (cwd) => {
+				const app = path.join(cwd, 'apps/web');
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'config/app.json'), 'utf8'));
+				expect(config.contentMappers[0].extensions).toEqual(['.svelte']);
+				expect(config.contentMappers[0].include).toEqual([
+					'../src/**/*',
+					'../../../packages/components/src/**/*',
+					'../../../packages/external/src/**/*',
+					'../../../packages/extra-icons/Icon.svelte',
+					'../../../packages/icons/Icon.svelte',
+					'../../../packages/shared/lib/**/*'
+				]);
+				expect(await runTasks(app, [tsconfigTask])).toEqual(new Set());
+			}
+		)
+	);
+
+	test.each([{ workspaces: ['libs/*'] }, { workspaces: { packages: ['libs/*'] } }])(
+		'resolves workspace devDependencies from a root package with $workspaces',
+		async ({ workspaces }) => {
+			await withTempProject(
+				{
+					'package.json': JSON.stringify({ workspaces, devDependencies: { ui: '^1.0.0' } }),
+					'jsconfig.json': '{}',
+					'libs/ui/package.json': JSON.stringify({ name: 'ui', version: '1.2.0' }),
+					'libs/ui/components/Modal.svelte': '',
+					'libs/unused/package.json': JSON.stringify({ name: 'unused' }),
+					'libs/unused/src/Unused.svelte': ''
+				},
+				async (cwd) => {
+					await runTasks(cwd, [tsconfigTask]);
+					const config = JSON.parse(fs.readFileSync(path.join(cwd, 'jsconfig.json'), 'utf8'));
+					expect(config.contentMappers[0].include).toEqual(['src/**/*', 'libs/ui/components/**/*']);
+				}
+			)();
+		}
+	);
+
+	test(
+		'keeps mapper includes relative when the app is accessed through a symlink',
+		withTempProject(
+			{
+				'repo/package.json': JSON.stringify({ workspaces: ['*'] }),
+				'repo/app/package.json': JSON.stringify({ dependencies: { ui: 'workspace:*' } }),
+				'repo/app/tsconfig.json': '{}',
+				'repo/ui/package.json': JSON.stringify({ name: 'ui' }),
+				'repo/ui/src/Button.svelte': ''
+			},
+			async (cwd) => {
+				const app = path.join(cwd, 'link');
+				fs.symlinkSync(path.join(cwd, 'repo/app'), app, 'junction');
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers[0].include).toEqual(['src/**/*', '../ui/src/**/*']);
+			}
+		)
+	);
+
+	test(
+		'resolves local paths relative to each declaring package without a workspace',
+		withTempProject(
+			{
+				'app/package.json': JSON.stringify({
+					dependencies: { ui: 'file:../ui', theme: './theme', missing: 'file:../missing' }
+				}),
+				'app/tsconfig.json': '{}',
+				'app/theme/package.json': JSON.stringify({ name: 'theme', exports: './Theme.svelte' }),
+				'app/theme/Color.svelte': '',
+				'app/theme/Theme.svelte': '',
+				'ui/package.json': JSON.stringify({ name: 'ui', dependencies: { theme: 'link:../theme' } }),
+				'ui/src/Button.svelte': '',
+				'theme/package.json': JSON.stringify({
+					name: 'theme',
+					dependencies: { app: '../app', icons: '../icons' }
+				}),
+				'theme/src/Theme.svelte': '',
+				'icons/package.json': JSON.stringify({ name: 'icons' }),
+				'icons/Icon.svelte': '',
+				'missing/src/NoManifest.svelte': ''
+			},
+			async (cwd) => {
+				const app = path.join(cwd, 'app');
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers[0].include).toEqual([
+					'src/**/*',
+					'theme/Color.svelte',
+					'theme/Theme.svelte',
+					'../icons/Icon.svelte',
+					'../theme/src/**/*',
+					'../ui/src/**/*'
+				]);
+			}
+		)
+	);
+
+	test.each(['link:../..', 'workspace:*'])(
+		'includes a parent library via %s without mapping nested apps',
+		async (spec) => {
+			await withTempProject(
+				{
+					'pnpm-workspace.yaml': 'packages: ["apps/*"]',
+					'package.json': JSON.stringify({ name: 'lib' }),
+					'src/Button.svelte': '',
+					'apps/Shared.svelte': '',
+					'apps/demo/package.json': JSON.stringify({ dependencies: { lib: spec } }),
+					'apps/demo/tsconfig.json': '{}',
+					'apps/demo/src/App.svelte': '',
+					'apps/other/package.json': JSON.stringify({ name: 'other' }),
+					'apps/other/src/Other.svelte': ''
+				},
+				async (cwd) => {
+					const app = path.join(cwd, 'apps/demo');
+					await runTasks(app, [tsconfigTask]);
+					const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+					expect(config.contentMappers[0].include).toEqual([
+						'src/**/*',
+						'../Shared.svelte',
+						'../../src/**/*'
+					]);
+				}
+			)();
+		}
+	);
+
+	test(
+		'inherits local dependencies relative to their declaring workspace without overriding the app',
+		withTempProject(
+			{
+				'pnpm-workspace.yaml': 'packages: [app, ui]',
+				'package.json': JSON.stringify({
+					dependencies: { ui: 'workspace:*', theme: 'link:./old', icons: 'portal:./icons' }
+				}),
+				'Root.svelte': '',
+				'app/package.json': JSON.stringify({ dependencies: { theme: 'link:../new' } }),
+				'app/tsconfig.json': '{}',
+				'ui/package.json': JSON.stringify({ name: 'ui' }),
+				'ui/Button.svelte': '',
+				'old/package.json': JSON.stringify({ name: 'theme' }),
+				'old/Old.svelte': '',
+				'new/package.json': JSON.stringify({ name: 'theme' }),
+				'new/New.svelte': '',
+				'icons/package.json': JSON.stringify({ name: 'icons' }),
+				'icons/Icon.svelte': ''
+			},
+			async (cwd) => {
+				const app = path.join(cwd, 'app');
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers[0].include).toEqual([
+					'src/**/*',
+					'../icons/Icon.svelte',
+					'../new/New.svelte',
+					'../ui/Button.svelte'
+				]);
+			}
+		)
+	);
+
+	test(
+		'includes components outside the exported barrel directory without mapping sibling declarations',
+		withTempProject(
+			{
+				'pnpm-workspace.yaml': 'packages: [app, ui]',
+				'app/package.json': JSON.stringify({
+					workspaces: ['plugins/*'],
+					peerDependencies: { ui: 'workspace:*' }
+				}),
+				'app/tsconfig.json': '{}',
+				'ui/package.json': JSON.stringify({
+					name: 'ui',
+					exports: './lib/index.js'
+				}),
+				'ui/lib/index.d.ts': `export { default as Button } from './Button.svelte';
+export { default as Editor } from '../src/Editor.svelte';`,
+				'ui/lib/Button.svelte': '',
+				'ui/lib/Button.svelte.d.ts': '',
+				'ui/lib/Modal.svelte': '',
+				'ui/lib/nested/Card.svelte': '',
+				'ui/lib/nested/Card.d.svelte.ts': '',
+				'ui/src/Editor.svelte': '',
+				'ui/dist/package.json': JSON.stringify({ type: 'module' }),
+				'ui/dist/Icon.svelte': ''
+			},
+			async (cwd) => {
+				const app = path.join(cwd, 'app');
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers[0].include).toEqual([
+					'src/**/*',
+					'../ui/dist/**/*',
+					'../ui/lib/Modal.svelte',
+					'../ui/src/**/*'
+				]);
+			}
+		)
+	);
+
+	const installedIcons =
+		'node_modules/.pnpm/icons@file+..+icons@1.0.0_@sveltejs+kit@3.4.0_svelte@5.59.2_typescript@7.0.0-rc/node_modules/icons';
+	test(
+		'inspects hoisted file: copies without pinning pre-migration peer versions',
+		withTempProject(
+			{
+				'pnpm-workspace.yaml': 'packages: [app]',
+				'app/package.json': JSON.stringify({
+					dependencies: { ui: 'file:../ui' }
+				}),
+				'app/tsconfig.json': '{}',
+				'ui/package.json': JSON.stringify({
+					name: 'ui',
+					exports: './src/Button.svelte',
+					dependencies: { icons: 'file:../icons@1.0.0' }
+				}),
+				'ui/src/Button.svelte': '',
+				'node_modules/ui/package.json': JSON.stringify({
+					name: 'ui',
+					exports: './src/index.js',
+					dependencies: { icons: 'file:../icons@1.0.0' }
+				}),
+				'node_modules/ui/src/Button.svelte': '',
+				'node_modules/ui/src/Button.svelte.d.ts': '',
+				'node_modules/ui/src/Modal.svelte': '',
+				'icons@1.0.0/package.json': JSON.stringify({ name: 'icons' }),
+				'icons@1.0.0/src/Icon.svelte': '',
+				[`${installedIcons}/package.json`]: JSON.stringify({
+					name: 'icons'
+				}),
+				[`${installedIcons}/src/Icon.svelte`]: ''
+			},
+			async (cwd) => {
+				const app = path.join(cwd, 'app');
+				fs.mkdirSync(path.join(cwd, 'node_modules/ui/node_modules'));
+				fs.symlinkSync(
+					path.join(cwd, installedIcons),
+					path.join(cwd, 'node_modules/ui/node_modules/icons'),
+					'junction'
+				);
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers[0].include).toEqual([
+					'src/**/*',
+					'../icons@1.0.0/src/**/*',
+					'../node_modules/.pnpm/icons@file+..+icons@1.0.0_@sveltejs+kit@*_svelte@*_typescript@*/node_modules/icons/src/**/*',
+					'../node_modules/ui/src/Modal.svelte',
+					'../ui/src/**/*'
+				]);
+			}
+		)
+	);
+
+	test(
+		'prefers explicit workspace paths over a different member with the dependency name',
+		withTempProject(
+			{
+				'pnpm-workspace.yaml': 'packages: ["packages/*"]',
+				'packages/app/package.json': JSON.stringify({ dependencies: { ui: 'workspace:../local' } }),
+				'packages/app/tsconfig.json': '{}',
+				'packages/local/package.json': JSON.stringify({ name: 'local' }),
+				'packages/local/src/Button.svelte': '',
+				'packages/ui/package.json': JSON.stringify({ name: 'ui' }),
+				'packages/ui/src/Button.svelte': ''
+			},
+			async (cwd) => {
+				const app = path.join(cwd, 'packages/app');
+				await runTasks(app, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers[0].include).toEqual(['src/**/*', '../local/src/**/*']);
+			}
+		)
+	);
+
 	test.each(['src', 'source'])(
 		'anchors mapper globs to nested referenced configs for %s',
 		async (src) => {

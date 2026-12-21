@@ -88,6 +88,10 @@ Runtime files and declarations now live in separate `src/` and `types/` director
 
 If your project uses `catalog:` or `catalog:name`, the migration updates the referenced versions in `pnpm-workspace.yaml` (pnpm), `.yarnrc.yml` (Yarn), or the workspace root `package.json` (Bun). It shows the proposed changes and asks for confirmation before writing any files. Other packages using the same entries will also get the new versions. To migrate just one app, give it separate catalog entries or inline versions first.
 
+When adding the Svelte content mapper, the migration looks for Svelte source files in workspace and local dependencies. If you add a dependency later or change how it's installed, you may need to update the mapper's `include` paths in `tsconfig.json` or `jsconfig.json`.
+
+The migration skips components with sibling declarations so that TypeScript uses their public types. If a package exports a `.svelte` file directly and TypeScript reports `TS18140` despite a sibling `.svelte.d.ts` file, add a `types` condition pointing to the declaration before the runtime conditions in the package's `exports` map.
+
 ## Legacy migrations
 
 The migrations below run through `svelte-migrate@1`. They remain available so older projects can move forward, but they no longer receive fixes or support for newly discovered code patterns. Commit your project first and carefully review their output.

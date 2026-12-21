@@ -69,8 +69,8 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 		let drizzleDialect: Dialect;
 		let d1 = false;
 
-		sv.devDependency('auth', '^1.7.25');
-		sv.devDependency('better-auth', '^1.7.25');
+		sv.devDependency('auth', '^1.7.31');
+		sv.devDependency('better-auth', '^1.7.31');
 
 		// Read-only: extract dialect info from drizzle config without modifying it
 		sv.file(
@@ -315,7 +315,7 @@ const addon: Addon<AddonOptions<BetterAuthOptions>, 'better-auth'> = defineAddon
 
 		if (Object.keys(cloudflareBindings).length > 0) {
 			// cloudflare.config.ts imports from cf/config
-			sv.devDependency('cf', '^1.0.0');
+			sv.devDependency('cf', '^1.2.0');
 			pm.allowBuilds({ sv, file, cwd, packageManager, packages: ['workerd'] });
 
 			sv.file('cloudflare.config.ts', (content) => {

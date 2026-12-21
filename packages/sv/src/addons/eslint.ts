@@ -30,7 +30,7 @@ export default defineAddon({
 
 		sv.devDependency('eslint', ESLINT_VERSION);
 		sv.devDependency('eslint-plugin-svelte', '^3.24.1');
-		sv.devDependency('globals', '^17.14.0');
+		sv.devDependency('globals', '^17.15.0');
 		sv.devDependency('@eslint/js', '^10.0.1');
 
 		// the `eslint.config.js` imports `node:path`
@@ -55,9 +55,9 @@ export default defineAddon({
 			});
 		}
 
-		if (typescript) sv.devDependency('typescript-eslint', '^8.72.2');
+		if (typescript) sv.devDependency('typescript-eslint', '^8.76.0');
 
-		if (prettierInstalled) sv.devDependency('eslint-config-prettier', '^10.1.8');
+		if (prettierInstalled) sv.devDependency('eslint-config-prettier', '^10.2.0');
 
 		sv.file(
 			file.package,

@@ -1,5 +1,23 @@
 # sv
 
+## 1.12.1
+
+### Patch Changes
+
+- fix(migrate): include Svelte sources from workspace and local path dependencies in the TypeScript 7 migration's content mapper ([#1612](https://github.com/sveltejs/cli/pull/1612))
+
+## 1.12.0
+
+### Minor Changes
+
+- feat(migrate): add `sv migrate class` to replace `class:` directives with a single `class` attribute ([#1575](https://github.com/sveltejs/cli/pull/1575))
+
+### Patch Changes
+
+- fix: rename `arg0` parameter to `event` ([#1595](https://github.com/sveltejs/cli/pull/1595))
+
+- fix: resolve pnpm, Yarn and Bun dependency catalogs in migrations and add-ons and ask before updating shared entries ([#1594](https://github.com/sveltejs/cli/pull/1594))
+
 ## 1.11.0
 
 ### Minor Changes

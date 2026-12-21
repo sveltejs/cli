@@ -34,7 +34,7 @@ const addon: Addon<AddonOptions<PlaywrightOptions>, 'playwright'> = defineAddon(
 		const runScript = (script: string, args: string[] = []) =>
 			resolveCommandArray(packageManager, 'run', [script, ...args]).join(' ');
 
-		sv.devDependency('@playwright/test', '^1.65.1');
+		sv.devDependency('@playwright/test', '^1.66.1');
 
 		sv.file(
 			file.package,

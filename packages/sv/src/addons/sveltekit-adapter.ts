@@ -12,13 +12,13 @@ import { addToTypeConfigInclude, addToTypeConfigType, getNodeTypesVersion } from
 import { ADDON_IDS } from './ids.ts';
 
 const adapters = [
-	{ id: 'auto', package: '@sveltejs/adapter-auto', version: '^8.0.1' },
-	{ id: 'node', package: '@sveltejs/adapter-node', version: '^6.0.2' },
-	{ id: 'bun', package: '@sveltejs/adapter-bun', version: '^1.0.1' },
+	{ id: 'auto', package: '@sveltejs/adapter-auto', version: '^10.0.0' },
+	{ id: 'node', package: '@sveltejs/adapter-node', version: '^6.0.7' },
+	{ id: 'bun', package: '@sveltejs/adapter-bun', version: '^1.0.3' },
 	{ id: 'static', package: '@sveltejs/adapter-static', version: '^4.0.1' },
-	{ id: 'vercel', package: '@sveltejs/adapter-vercel', version: '^7.0.3' },
-	{ id: 'cloudflare', package: '@sveltejs/adapter-cloudflare', version: '^10.0.0' },
-	{ id: 'netlify', package: '@sveltejs/adapter-netlify', version: '^7.0.1' }
+	{ id: 'vercel', package: '@sveltejs/adapter-vercel', version: '^7.0.5' },
+	{ id: 'cloudflare', package: '@sveltejs/adapter-cloudflare', version: '^10.0.1' },
+	{ id: 'netlify', package: '@sveltejs/adapter-netlify', version: '^7.1.1' }
 ] as const;
 type AdapterId = (typeof adapters)[number]['id'];
 
