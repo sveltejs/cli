@@ -1,0 +1,114 @@
+{
+	"types": "./dist/types/index.d.ts",
+	"typings": "./dist/types/index.d.ts",
+	"svelte": "./dist/src/index.js",
+	"main": "dist/src/index.js",
+	"module": "./dist/src/index.js",
+	"sideEffects": [
+		"./dist/src/bar.js",
+		"dist/src/style.css",
+		"./dist/post.css",
+		"**/*.css"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/types/index.d.ts",
+			"svelte": "./dist/src/index.js",
+			"default": "./dist/src/index.js"
+		},
+		"./Foo.svelte": {
+			"types": "./dist/types/Foo.d.svelte.ts",
+			"svelte": "./dist/src/Foo.svelte"
+		},
+		"./components/*": {
+			"types": "./dist/types/components/*.d.svelte.ts",
+			"svelte": "./dist/src/components/*.svelte"
+		},
+		"./stores/*": {
+			"types": "./dist/types/stores/*.svelte.d.ts",
+			"import": { "default": "./dist/src/stores/*.svelte.js" }
+		},
+		"./options": {
+			"types": "./dist/types/types/options.d.ts",
+			"default": "./dist/src/types/options.js"
+		},
+		"./post.css": "./dist/post.css",
+		"./themes/*": "./dist/themes/*.css",
+		"./scripts/*": {
+			"types": "./dist/types/scripts/*.d.ts",
+			"default": "./dist/scripts/*.js"
+		},
+		"./styles/*": "./dist/src/*.css",
+		"./raw/*": {
+			"types": "./dist/types/*",
+			"default": "./dist/src/*"
+		},
+		"./types": { "types": "./dist/types/store.svelte.d.ts" },
+		"./components-raw/*": { "types": "./dist/types/components/*.d.ts", "svelte": {
+			"types": "./dist/types/components/*",
+			"default": "./dist/src/components/*"
+		} },
+		"./stores-raw/*": { "types": "./dist/types/stores/*.d.ts", "default": {
+			"types": "./dist/types/stores/*",
+			"default": "./dist/src/stores/*"
+		} },
+		"./nested": { "import": { "types": "./dist/types/bar.d.ts", "default": "./dist/src/bar.js" }, "require": null },
+		"./bar": {
+			"types": "./dist/types/bar.d.ts",
+			"default": "./dist/src/bar.js"
+		},
+		"./conditional": {
+			"types": "./dist/types/bar.d.ts",
+			"svelte": "./dist/src/bar.js",
+			"default": "./dist/src/bar.js"
+		},
+		"./esm": { "import": {
+			"types": "./dist/types/bar.d.ts",
+			"default": "./dist/src/bar.js"
+		} },
+		"./extra/themes/*": "./dist/extra/themes/*.css",
+		"./extra/theme.css": "./dist/extra/theme.css",
+		"./style.css": "./dist/src/style.css",
+		"./extra": {
+			"types": "./dist/extra/types/Item.d.svelte.ts",
+			"svelte": "./dist/extra/src/Item.svelte"
+		},
+		"./extra-no-types": {
+			"types": "./build/utils/types/Item.svelte.d.ts",
+			"svelte": "./build/utils/src/Item.svelte"
+		},
+		"./utils": "./build/utils/src/bar.js",
+		"./helpers": {
+			"types": "./build/utils/types/helpers.d.ts",
+			"default": "./build/utils/src/helpers.js"
+		},
+		"./helpers/*": {
+			"types": "./build/utils/types/*",
+			"default": "./build/utils/src/*"
+		},
+		"./Custom": { "svelte": "./dist/Custom.svelte" },
+		"./theme": "./theme files/src/theme.css",
+		"./other": "./other/index.js",
+		"./fallback": [{
+			"types": "./dist/types/bar.d.ts",
+			"default": "./dist/src/bar.js"
+		}, "./other.js"],
+		"./private/*": null,
+		"./package.json": "./package.json",
+		"./components-raw/*.svelte": {
+			"types": "./dist/types/components/*.d.svelte.ts",
+			"svelte": "./dist/src/components/*.svelte"
+		}
+	},
+	"scripts": {
+		"dev": "svelte-package --no-types --watch",
+		"prepack": "svelte-kit sync && svelte-package && other-tool --output other",
+		"extra": "svelte-package --preserve-output -i extras -o ./dist/extra/",
+		"build": "pnpm exec svelte-package --no-types --output=build/utils && svelte-package --no-types -p -i extras -o build/utils && svelte-package --output 'theme files'"
+	},
+	"devDependencies": {
+		"@sveltejs/package": "^4.0.0",
+		"svelte": "^5.57.3",
+		"typescript": "^7.1.0"
+	}
+}

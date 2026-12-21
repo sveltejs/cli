@@ -17,11 +17,12 @@ import { defineMigrationTask } from '../../../index.ts';
 const CONTENT_MAPPER_PACKAGE = '@sveltejs/ts-content-mapper';
 const CONTENT_MAPPER_MIN_VERSION = '^0.2.0';
 const TYPESCRIPT_MIN_VERSION = '^7.1.0';
+export const KIT_MIN_VERSION = '^3.5.0';
 const NATIVE_TS_PACKAGES = ['@typescript/native-preview', '@typescript/native'] as const;
 
 // Only bumped when already installed, never added.
 const OPTIONAL_MIN_VERSIONS = {
-	'@sveltejs/kit': '^3.5.0',
+	'@sveltejs/kit': KIT_MIN_VERSION,
 	svelte: '^5.60.0',
 	'svelte-check': '^4.8.0'
 } as const;

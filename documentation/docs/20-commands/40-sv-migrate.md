@@ -82,6 +82,10 @@ When adding the Svelte content mapper, the migration looks for Svelte source fil
 
 The migration skips components with sibling declarations so that TypeScript uses their public types. If a package exports a `.svelte` file directly and TypeScript reports `TS18140` despite a sibling `.svelte.d.ts` file, add a `types` condition pointing to the declaration before the runtime conditions in the package's `exports` map.
 
+### `package-4`
+
+Upgrades a library from `@sveltejs/package` 3 to 4. If you're not using Svelte 5 yet, run `sv migrate svelte-5` first. Run `sv migrate typescript-7` first if your library uses SvelteKit before 3.5 or uses `svelte-check` (including via `sv check`) without the Svelte content mapper.
+
 ## Legacy migrations
 
 The migrations below run through `svelte-migrate@1`. They remain available so older projects can move forward, but they no longer receive fixes or support for newly discovered code patterns. Commit your project first and carefully review their output.
