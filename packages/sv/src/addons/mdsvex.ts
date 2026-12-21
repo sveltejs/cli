@@ -211,8 +211,8 @@ const addon: Addon<AddonOptions<MdsvexOptions>, typeof ADDON_IDS.mdsvex> = defin
 		const selected = plugins.filter((plugin) => options.plugins.includes(plugin.id));
 		const prettierInstalled = Boolean(dependencyVersion('prettier'));
 
-		sv.devDependency('mdsvex', '^1.0.0');
-		if (prettierInstalled) sv.devDependency('@mdsvex/prettier-plugin', '^0.1.0');
+		sv.devDependency('mdsvex', '^1.2.0');
+		if (prettierInstalled) sv.devDependency('@mdsvex/prettier-plugin', '^0.1.3');
 		for (const plugin of selected) {
 			sv.devDependency(plugin.package, '^0.1.0');
 		}
