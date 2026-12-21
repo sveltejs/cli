@@ -1,13 +1,10 @@
 // @ts-check
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mkdirp } from '../utils.ts';
 
 /** @import { File, LanguageType } from '../index.ts' */
-
-const require = createRequire(import.meta.url);
-const createVitePath = path.dirname(require.resolve('create-vite/package.json'));
 
 /**
  * Generates the 'svelte' template (vite-only, no SvelteKit) from create-vite bundled templates.
@@ -27,11 +24,14 @@ export function generate_vite_template(dist) {
 	};
 
 	// Process both JS and TS variants
-	const variants = /** @type {const} */ ([
-		{ src: 'template-svelte', lang: /** @type {LanguageType} */ ('none') },
-		{ src: 'template-svelte-ts', lang: /** @type {LanguageType} */ ('typescript') }
-	]);
+	/** @type {{ src: string; lang: LanguageType }[]} */
+	const variants = [
+		{ src: 'template-svelte', lang: 'none' },
+		{ src: 'template-svelte-ts', lang: 'typescript' }
+	];
 
+	const createVitePackageJson = fileURLToPath(import.meta.resolve('create-vite/package.json'));
+	const createVitePath = path.dirname(createVitePackageJson);
 	for (const { src, lang } of variants) {
 		const srcDir = path.join(createVitePath, src);
 		const files = fs
