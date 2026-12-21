@@ -25,7 +25,7 @@ type TypeConfig = {
 export default defineMigrationTask({
 	id: 'tsconfig',
 	description: 'Register @sveltejs/ts-content-mapper in tsconfig.json / jsconfig.json',
-	run: ({ sv, cwd, file, directory, dependencyVersion }) => {
+	run: ({ sv, cwd, file, directory, dependencyVersion, packageManager }) => {
 		if (!file.typeConfig) return;
 
 		const targetConfigs = resolveTargetConfigs(file.typeConfig).filter(
@@ -38,7 +38,7 @@ export default defineMigrationTask({
 		// the project is reached through a symlink (e.g. /var -> /private/var on macOS).
 		const sourceGlobs = [
 			path.resolve(fs.realpathSync(cwd), directory.src.replaceAll('\\', '/'), '**/*'),
-			...workspaceSourceGlobs(cwd)
+			...workspaceSourceGlobs(cwd, packageManager)
 		];
 
 		for (const configPath of targetConfigs) {

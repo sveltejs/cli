@@ -1190,6 +1190,7 @@ catalog:
 				'apps/web/config/app.json': JSON.stringify({ include: ['../src/**/*.svelte'] }),
 				'packages/components/package.json': JSON.stringify({
 					name: '@org/ui',
+					exports: { '.': { svelte: './src/lib/index.ts' } },
 					dependencies: { icons: 'workspace:*', shared: 'catalog:' },
 					optionalDependencies: { icons: 'workspace:extra-icons@*', missing: 'workspace:*' }
 				}),
@@ -1278,7 +1279,8 @@ catalog:
 					dependencies: { ui: 'file:../ui', theme: './theme', missing: 'file:../missing' }
 				}),
 				'app/tsconfig.json': '{}',
-				'app/theme/package.json': JSON.stringify({ name: 'theme' }),
+				'app/theme/package.json': JSON.stringify({ name: 'theme', exports: './Theme.svelte' }),
+				'app/theme/Color.svelte': '',
 				'app/theme/Theme.svelte': '',
 				'ui/package.json': JSON.stringify({ name: 'ui', dependencies: { theme: 'link:../theme' } }),
 				'ui/src/Button.svelte': '',
@@ -1297,6 +1299,7 @@ catalog:
 				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
 				expect(config.contentMappers[0].include).toEqual([
 					'src/**/*',
+					'theme/Color.svelte',
 					'theme/Theme.svelte',
 					'../icons/Icon.svelte',
 					'../theme/src/**/*',
@@ -1336,14 +1339,33 @@ catalog:
 	);
 
 	test(
-		'anticipates the pnpm store path for a local file dependency before installation',
+		'uses export roots without mapping declaration-backed components or unrelated fixtures',
 		withTempProject(
 			{
-				'app/package.json': JSON.stringify({ dependencies: { ui: 'file:../ui' } }),
-				'app/pnpm-lock.yaml': 'lockfileVersion: 9.0',
+				'pnpm-workspace.yaml': 'packages: [app, ui]',
+				'app/package.json': JSON.stringify({
+					workspaces: ['plugins/*'],
+					peerDependencies: { ui: 'workspace:*' }
+				}),
 				'app/tsconfig.json': '{}',
-				'ui/package.json': JSON.stringify({ name: '@org/ui' }),
-				'ui/src/Button.svelte': ''
+				'ui/package.json': JSON.stringify({
+					name: 'ui',
+					exports: {
+						'.': { types: './lib/index.d.ts', default: './lib/index.js' },
+						'./icons/*': './dist/*.svelte',
+						'./editor': { types: './editor/Editor.svelte' }
+					}
+				}),
+				'ui/lib/index.d.ts': `export { default as Button } from './Button.svelte';`,
+				'ui/lib/Button.svelte': '',
+				'ui/lib/Button.svelte.d.ts': '',
+				'ui/lib/Modal.svelte': '',
+				'ui/lib/nested/Card.svelte': '',
+				'ui/lib/nested/Card.d.svelte.ts': '',
+				'ui/editor/Editor.svelte': '',
+				'ui/dist/package.json': JSON.stringify({ type: 'module' }),
+				'ui/dist/Icon.svelte': '',
+				'ui/tests/Fixture.svelte': ''
 			},
 			async (cwd) => {
 				const app = path.join(cwd, 'app');
@@ -1351,47 +1373,59 @@ catalog:
 				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
 				expect(config.contentMappers[0].include).toEqual([
 					'src/**/*',
-					'node_modules/.pnpm/@org+ui@file+*/node_modules/@org/ui/src/**/*',
-					'../ui/src/**/*'
+					'../ui/dist/**/*',
+					'../ui/editor/**/*',
+					'../ui/lib/Modal.svelte'
 				]);
 			}
 		)
 	);
 
 	test(
-		'includes injected workspace aliases and their transitive file dependencies',
+		'inspects installed file: copies independently, including hoisted copies',
 		withTempProject(
 			{
-				'pnpm-workspace.yaml': 'packages: ["app", "ui"]',
-				'app/package.json': JSON.stringify({ dependencies: { button: 'workspace:ui@*' } }),
+				'pnpm-workspace.yaml': 'packages: [app]',
+				'app/package.json': JSON.stringify({
+					dependencies: { ui: 'file:../ui' }
+				}),
 				'app/tsconfig.json': '{}',
-				'ui/package.json': JSON.stringify({ name: 'ui', dependencies: { icons: 'file:../icons' } }),
+				'ui/package.json': JSON.stringify({
+					name: 'ui',
+					exports: './src/Button.svelte',
+					dependencies: { icons: 'file:../icons' }
+				}),
 				'ui/src/Button.svelte': '',
+				'node_modules/ui/package.json': JSON.stringify({
+					name: 'ui',
+					exports: './src/index.js',
+					dependencies: { icons: 'file:../icons' }
+				}),
+				'node_modules/ui/src/Button.svelte': '',
+				'node_modules/ui/src/Button.svelte.d.ts': '',
+				'node_modules/ui/src/Modal.svelte': '',
 				'icons/package.json': JSON.stringify({ name: 'icons' }),
 				'icons/src/Icon.svelte': '',
-				'app/node_modules/.pnpm/ui@file+..+ui_svelte@5.60.0/node_modules/ui/src/Button.svelte': '',
-				// The next install will replace this stale copy with the current sources in src/.
-				'app/node_modules/.pnpm/icons@file+..+icons/node_modules/icons/lib/Icon.svelte': ''
+				'node_modules/.pnpm/icons@file+..+icons/node_modules/icons/package.json': JSON.stringify({
+					name: 'icons'
+				}),
+				'node_modules/.pnpm/icons@file+..+icons/node_modules/icons/src/Icon.svelte': ''
 			},
 			async (cwd) => {
 				const app = path.join(cwd, 'app');
-				const installed = path.join(
-					app,
-					'node_modules/.pnpm/ui@file+..+ui_svelte@5.60.0/node_modules/ui'
-				);
-				fs.symlinkSync(installed, path.join(app, 'node_modules/button'), 'junction');
+				fs.mkdirSync(path.join(cwd, 'node_modules/ui/node_modules'));
 				fs.symlinkSync(
-					path.join(app, 'node_modules/.pnpm/icons@file+..+icons/node_modules/icons'),
-					path.join(installed, '../icons'),
+					path.join(cwd, 'node_modules/.pnpm/icons@file+..+icons/node_modules/icons'),
+					path.join(cwd, 'node_modules/ui/node_modules/icons'),
 					'junction'
 				);
 				await runTasks(app, [tsconfigTask]);
 				const config = JSON.parse(fs.readFileSync(path.join(app, 'tsconfig.json'), 'utf8'));
 				expect(config.contentMappers[0].include).toEqual([
 					'src/**/*',
-					'node_modules/.pnpm/icons@file+*/node_modules/icons/src/**/*',
-					'node_modules/.pnpm/ui@file+*/node_modules/ui/src/**/*',
 					'../icons/src/**/*',
+					'../node_modules/.pnpm/icons@file+..+icons/node_modules/icons/src/**/*',
+					'../node_modules/ui/src/Modal.svelte',
 					'../ui/src/**/*'
 				]);
 			}
