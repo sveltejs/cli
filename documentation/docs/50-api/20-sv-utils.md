@@ -232,22 +232,22 @@ Namespaced helpers for AST manipulation:
 
 ## Svelte config
 
-The svelte/kit config can live in two places: passed straight to the `sveltekit()` plugin in `vite.config.{js,ts}`, or as a default export in a separate `svelte.config.{js,ts}`. Projects created by `sv` keep their config inside `vite.config.js` and ship no `svelte.config.js`.
-
-`svelteConfig` lets add-ons read and edit that config wherever it lives - the `sveltekit()` argument in `vite.config.{js,ts}`, or a `svelte.config.{js,ts}` default export - without having to know which.
+`svelteConfig` lets add-ons read and edit the default export in `svelte.config.{js,ts}` or the options passed to a Vite plugin: `sveltekit()` from `@sveltejs/kit/vite` or `svelte()` from `@sveltejs/vite-plugin-svelte`. If both files are present, `svelte.config` takes precedence.
 
 ### `svelteConfig.edit`
 
-You address options by name and the helper writes each one to the right place, so you never deal with the `kit` nesting yourself. Svelte-level options (`compilerOptions`, `preprocess`, `extensions`, `vitePlugin`) sit on the config object; everything else (`adapter`, `alias`, `files`, `typescript`, …) is a kit option, which means flattened onto the `sveltekit()` argument in a vite config, or nested under `kit` in a `svelte.config`.
+You address options by name and the helper writes each one to the right place. Svelte options like `compilerOptions`, `preprocess` and `extensions` sit on the config object. SvelteKit options like `adapter`, `alias` and `files` sit directly on the `sveltekit()` argument or under `kit` in a `svelte.config`. They don't apply to the standalone `svelte()` plugin. For `svelte()`, `vitePlugin` options like `emitCss` go directly on the plugin argument, alongside `onwarn`.
 
 ```js
 // @noErrors
 import { svelteConfig } from '@sveltejs/sv-utils';
 
-// inside an add-on's `run({ sv, cwd })`:
+// inside an add-on's `run({ sv, cwd, isKit })`:
 svelteConfig.edit({ sv, cwd }, ({ ast, property, override, js }) => {
 	// svelte-level option - get-or-create its value, then mutate in place:
 	js.array.append(property('extensions', { fallback: js.array.create() }), '.svx');
+
+	if (!isKit) return;
 
 	// kit option - routed automatically, no `kit` nesting to think about:
 	js.imports.addDefault(ast, { from: '@sveltejs/adapter-node', as: 'adapter' });
@@ -259,16 +259,20 @@ svelteConfig.edit({ sv, cwd }, ({ ast, property, override, js }) => {
 
 - **`property(name, { fallback })`** - get-or-create an option's value to mutate in place (arrays, nested objects).
 - **`override(props, { dropLeadingComments })`** - set/replace options; `dropLeadingComments` clears a now-stale leading comment (e.g. the adapter-auto note when switching adapters).
-- **`config`** - the resolved raw config object for edits that need lower-level AST operations. In a Vite config this is the object passed to `sveltekit()`.
+- **`config`** - the resolved raw config object for edits that need lower-level AST operations. In a Vite config this is the object passed to `sveltekit()` or `svelte()`.
 
-It writes through `sv.file`, so the edit is tracked like any other. If the project has neither config file, a `svelte.config.js` is created.
+It writes through `sv.file`, so the edit is tracked like any other. If no config is found, it adds `sveltekit()` to `vite.config.js`. If the plugin already takes an argument, it must be an object literal. The helper won't replace a variable or a function call with an empty object.
 
 ### `svelteConfig.find` / `svelteConfig.read`
 
 Lower-level building blocks, both reading candidate files through an injected `read(path)` (returns the file contents or `null`) so detection stays static - the config is never executed:
 
-- **`svelteConfig.find(read)`** - returns `{ path, kind }` or `null` (`kind` is `'vite'` or `'svelte'`; `svelte.config` wins when both are present).
-- **`svelteConfig.read(read)`** - locates and parses in one pass, returning `{ location, config, kit }` (the object expressions) or `null`.
+- **`svelteConfig.find(read)`** - returns `{ path, kind }` or `null`. `kind` is `'vite'` or `'svelte'`. For the standalone Vite plugin the location also includes `standalone: true`.
+- **`svelteConfig.read(read)`** - locates and parses in one pass, returning `{ location, config, kit }` (the object expressions) or `null`. For the standalone plugin, `kit` is an empty object expression.
+
+### `svelteConfig.findStandaloneCall`
+
+If you're already editing a Vite config with `transforms.script`, use `svelteConfig.findStandaloneCall(ast)` to find the `svelte()` call in its `plugins` array, even when the import is aliased. It returns `undefined` if not found. To inspect the exported Vite config object itself without creating one, use `js.vite.findConfig(ast)`.
 
 ## Package manager helpers
 
