@@ -1,4 +1,4 @@
-import { color, transforms } from '@sveltejs/sv-utils';
+import { color, svelteConfig, transforms } from '@sveltejs/sv-utils';
 import { type Addon, defineAddon, defineAddonOptions } from '../core/config.ts';
 import type { AddonOptions } from '../core/options.ts';
 import { addPrettierMdsvex, prettierConfigPath } from './common.ts';
@@ -254,31 +254,8 @@ const addon: Addon<AddonOptions<MdsvexOptions>, typeof ADDON_IDS.mdsvex> = defin
 
 				// Without SvelteKit, mdsvex cannot register its extensions with
 				// @sveltejs/vite-plugin-svelte, so add them to svelte() too.
-				const svelteImport = js.imports
-					.findAll(ast, { from: '@sveltejs/vite-plugin-svelte' })
-					.find((found) => found.kind === 'static');
-				if (!svelteImport || svelteImport.kind !== 'static') return;
-				const svelteSpecifier = svelteImport.node.specifiers.find(
-					(specifier) =>
-						specifier.type === 'ImportSpecifier' &&
-						specifier.imported.type === 'Identifier' &&
-						specifier.imported.name === 'svelte'
-				);
-				if (!svelteSpecifier) return;
-
-				const config = js.vite.getConfig(ast);
-				const vitePlugins = js.vite.configProperty(ast, config, {
-					name: 'plugins',
-					fallback: js.array.create()
-				});
-				if (vitePlugins.type !== 'ArrayExpression') return;
-				const svelteCall = vitePlugins.elements.find(
-					(element) =>
-						element?.type === 'CallExpression' &&
-						element.callee.type === 'Identifier' &&
-						element.callee.name === svelteSpecifier.local.name
-				);
-				if (!svelteCall || svelteCall.type !== 'CallExpression') return;
+				const svelteCall = svelteConfig.findStandaloneCall(ast);
+				if (!svelteCall) return;
 				const svelteOptions = js.functions.getArgument(svelteCall, {
 					index: 0,
 					fallback: js.object.create({})

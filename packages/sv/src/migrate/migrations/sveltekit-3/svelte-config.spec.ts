@@ -46,6 +46,18 @@ async function migrateSeparateConfigs(svelte: string, vite: string) {
 }
 
 describe('svelte-config: merge configs', () => {
+	test('does not delete Kit options when only the standalone Vite plugin is present', async () => {
+		const vite = `import { svelte } from '@sveltejs/vite-plugin-svelte';
+export default { plugins: [svelte()] };`;
+		const result = await migrateSeparateConfigs(
+			"export default { kit: { paths: { base: '/docs' } } };",
+			vite
+		);
+		expect(String(result.error)).toContain('Switch to `sveltekit()`');
+		expect(result.svelteConfigExists).toBe(true);
+		expect(result.viteConfig).toBe(vite);
+	});
+
 	test('renames a moved top-level binding that already exists in the vite config', async () => {
 		const result = await migrateSeparateConfigs(
 			`const docs = { base: '/docs' };

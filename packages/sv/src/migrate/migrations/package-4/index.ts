@@ -5,7 +5,6 @@ import {
 	js,
 	loadFile,
 	minVersion,
-	parse,
 	svelteConfig
 } from '@sveltejs/sv-utils';
 import { findTypeConfig } from '../../../core/workspace.ts';
@@ -25,44 +24,12 @@ function usesSvelte5(range: string): boolean {
 	}
 }
 
-// svelteConfig.read handles svelte.config and sveltekit(), but not the standalone Vite plugin.
-function standaloneConfig(cwd: string) {
-	for (const ext of ['js', 'mjs', 'ts', 'cjs', 'mts', 'cts']) {
-		const path = `vite.config.${ext}`;
-		const source = loadFile(cwd, path);
-		if (!source) continue;
-		const { ast } = parse.script(source);
-		const binding = js.imports
-			.bindings(ast, { from: '@sveltejs/vite-plugin-svelte', name: 'svelte' })
-			.find((b) => !b.isType);
-		if (!binding) return;
-		const vite = js.vite.getConfig(ast);
-		if (vite.type !== 'ObjectExpression') return;
-		const plugins = js.vite.configProperty(ast, vite, {
-			name: 'plugins',
-			fallback: js.array.create()
-		});
-		if (plugins?.type !== 'ArrayExpression') return;
-		for (const plugin of plugins.elements) {
-			if (
-				plugin?.type !== 'CallExpression' ||
-				plugin.callee.type !== 'Identifier' ||
-				plugin.callee.name !== binding.local
-			)
-				continue;
-			const config = plugin.arguments[0];
-			if (config?.type === 'ObjectExpression') return { config, location: { path } };
-		}
-		return;
-	}
-}
-
 function warnAboutUnsupportedOptions(cwd: string) {
 	// A standalone Vite plugin can supply options alongside a svelte.config file.
-	for (const read of [standaloneConfig, svelteConfig.read]) {
+	for (const prefix of ['vite.config.', 'svelte.config.']) {
 		let config;
 		try {
-			config = read(cwd);
+			config = svelteConfig.read((file) => (file.startsWith(prefix) ? loadFile(cwd, file) : null));
 		} catch {
 			// Don't execute dynamic configs to determine which options are enabled.
 			continue;

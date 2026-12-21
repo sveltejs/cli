@@ -5,6 +5,7 @@ import {
 	type SvelteConfEdit,
 	type SvelteConfigKind
 } from '../svelte-config.ts';
+import { parseScript } from '../tooling/parsers.ts';
 
 /** An in-memory reader over a plain file map - no filesystem involved. */
 const reader = (files: Record<string, string>) => (path: string) => files[path] ?? null;
@@ -28,6 +29,11 @@ import { defineConfig } from 'vite';
 export default defineConfig({
 	plugins: [sveltekit()]
 });
+`;
+
+const STANDALONE_CONFIG = `import { svelte } from '@sveltejs/vite-plugin-svelte';
+
+export default defineConfig(() => ({ plugins: [svelte()] }));
 `;
 
 const VITE_CONFIG_TS = `import { sveltekit } from '@sveltejs/kit/vite';
@@ -142,6 +148,31 @@ describe('svelteConfig.find', () => {
 		});
 	});
 
+	test('prefers svelte.config over the standalone plugin', () => {
+		const read = reader({ 'svelte.config.js': SVELTE_CONFIG, 'vite.config.js': STANDALONE_CONFIG });
+		expect(svelteConfig.find(read)?.kind).toBe('svelte');
+	});
+
+	test('ignores unrelated svelte calls and unused plugin imports', () => {
+		const unrelated = STANDALONE_CONFIG.replace('@sveltejs/vite-plugin-svelte', 'other');
+		const unused = STANDALONE_CONFIG.replace('plugins: [svelte()]', 'plugins: []') + 'svelte();';
+		expect(svelteConfig.find(reader({ 'vite.config.js': unrelated }))).toBeNull();
+		expect(svelteConfig.find(reader({ 'vite.config.js': unused }))).toBeNull();
+	});
+
+	test('prefers an exported standalone plugin over a stray sveltekit call', () => {
+		const source = `const unused = sveltekit();\n${STANDALONE_CONFIG}`;
+		expect(svelteConfig.find(reader({ 'vite.config.ts': source }))?.standalone).toBe(true);
+	});
+
+	test('looking for a standalone plugin does not rewrite a dynamic config', () => {
+		const { ast, generateCode } = parseScript(
+			STANDALONE_CONFIG.replace('({ plugins: [svelte()] })', 'getConfig()')
+		);
+		expect(svelteConfig.findStandaloneCall(ast)).toBeUndefined();
+		expect(generateCode()).toContain('() => getConfig()');
+	});
+
 	test('returns null when no config is present', () => {
 		expect(svelteConfig.find(reader({ 'package.json': '{}' }))).toBe(null);
 	});
@@ -152,6 +183,18 @@ describe('svelteConfig.read', () => {
 		const result = svelteConfig.read(reader({ 'vite.config.js': VITE_CONFIG }));
 		expect(result?.location).toEqual({ path: 'vite.config.js', kind: 'vite' });
 		expect(result?.config).toBe(result?.kit);
+	});
+
+	test('reads standalone svelte plugin options from the exported Vite config', () => {
+		const source = reader({
+			'vite.config.ts': `import { svelte as plugin } from '@sveltejs/vite-plugin-svelte';
+				const plugins = [plugin({ extensions: ['.svelte', '.svx'] })];
+				export default defineConfig({ plugins });`
+		});
+		const result = svelteConfig.read(source);
+		expect(result?.location.path).toBe('vite.config.ts');
+		expect(result?.config.properties).toMatchObject([{ key: { name: 'extensions' } }]);
+		expect(result?.kit.properties).toEqual([]);
 	});
 
 	test('returns distinct config/kit for a svelte config', () => {
@@ -166,6 +209,36 @@ describe('svelteConfig.read', () => {
 });
 
 describe('svelteConfig.edit routing', () => {
+	test('edits a bare standalone plugin in place without Kit-specific routing', () => {
+		const location = svelteConfig.find(reader({ 'vite.config.mts': STANDALONE_CONFIG }));
+		if (!location) throw new Error('Standalone config not found');
+		const result = _editConfigContent(STANDALONE_CONFIG, location, ({ override, js }) => {
+			override({ compilerOptions: { runes: true }, onwarn: js.variables.createIdentifier('warn') });
+		});
+		expect(result).toMatch(/svelte\(\{[\s\S]*compilerOptions:[\s\S]*onwarn: warn/);
+		expect(result).not.toMatch(/sveltekit|vitePlugin:|kit:/);
+	});
+
+	test('flattens vitePlugin options onto the standalone plugin', () => {
+		const location = svelteConfig.find(reader({ 'vite.config.js': STANDALONE_CONFIG }))!;
+		const result = _editConfigContent(STANDALONE_CONFIG, location, ({ property, override, js }) => {
+			override({ vitePlugin: js.object.create({ emitCss: false }) });
+			js.object.overrideProperties(property('vitePlugin', { fallback: js.object.create({}) }), {
+				inspector: true
+			});
+		});
+		expect(result).toContain('svelte({ emitCss: false, inspector: true })');
+	});
+
+	test.each([
+		['svelte', STANDALONE_CONFIG],
+		['sveltekit', VITE_CONFIG]
+	])('does not overwrite dynamic %s plugin options', (name, source) => {
+		const content = source.replace(`${name}()`, `${name}(options)`);
+		const location = svelteConfig.find(reader({ 'vite.config.mjs': content }))!;
+		expect(() => _editConfigContent(content, location, addExtension)).toThrow('object literal');
+	});
+
 	test('exposes the resolved config object', () => {
 		const result = applyEdit(VITE_CONFIG, 'vite', ({ config }) => {
 			expect(config.type).toBe('ObjectExpression');

@@ -658,7 +658,7 @@ declare function addHooksHandle(
 	}
 ): void;
 declare namespace vite_d_exports {
-	export { addPlugin, configProperty, getConfig };
+	export { addPlugin, configProperty, findConfig, getConfig };
 }
 declare const addPlugin: (
 	ast: TsEstree.Program,
@@ -675,6 +675,7 @@ declare function configProperty<T extends TsEstree.Expression | TsEstree.Identif
 		fallback: T;
 	}
 ): T;
+declare function findConfig(ast: TsEstree.Program): TsEstree.ObjectExpression | undefined;
 declare const getConfig: (ast: TsEstree.Program) => TsEstree.ObjectExpression;
 declare namespace index_d_exports$3 {
 	export {
@@ -891,10 +892,12 @@ export declare function resolveCommandArray(
 	args: string[]
 ): string[];
 type SvelteConfigKind = 'svelte' | 'vite';
-type SvelteConfigPath = `${'svelte.config' | 'vite.config'}.${'js' | 'ts'}`;
+declare function findStandaloneCall(ast: TsEstree.Program): TsEstree.CallExpression | undefined;
+type SvelteConfigPath = (typeof SVELTE_CANDIDATES)[number] | (typeof VITE_CANDIDATES)[number];
 type SvelteConfigLocation = {
 	path: SvelteConfigPath;
 	kind: SvelteConfigKind;
+	standalone?: true;
 };
 type SvelteConfigObjects = {
 	location: SvelteConfigLocation;
@@ -906,6 +909,15 @@ type SvelteConfigObjects = {
 type ConfigFileReader = (path: string) => string | null;
 type ConfigSource = string | ConfigFileReader;
 type ObjectMap = Parameters<typeof overrideProperties>[1];
+declare const SVELTE_CANDIDATES: readonly ['svelte.config.js', 'svelte.config.ts'];
+declare const VITE_CANDIDATES: readonly [
+	'vite.config.ts',
+	'vite.config.js',
+	'vite.config.mjs',
+	'vite.config.cjs',
+	'vite.config.mts',
+	'vite.config.cts'
+];
 type SvelteConfEdit = (file: {
 	ast: TsEstree.Program;
 	comments: Comments;
@@ -937,6 +949,7 @@ export declare const svelteConfig: {
 		editFn: SvelteConfEdit
 	) => void;
 	find: (source: ConfigSource) => SvelteConfigLocation | null;
+	findStandaloneCall: typeof findStandaloneCall;
 	read: (source: ConfigSource) => SvelteConfigObjects | null;
 };
 declare namespace package_manager_d_exports {
