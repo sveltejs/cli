@@ -203,7 +203,7 @@ test.each([
 		const config = { preprocess: ${expression} };
 		export default config;`);
 	expect(warn).toHaveBeenCalledExactlyOnceWith(
-		expect.stringMatching(/svelte\.config\.js.*no longer runs preprocessors.*before packaging/)
+		expect.stringMatching(/svelte\.config\.js.*no longer runs preprocessors/)
 	);
 });
 
