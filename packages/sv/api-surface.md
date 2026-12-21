@@ -137,25 +137,25 @@ declare const plugins: readonly [
 		readonly id: 'rolldown';
 		readonly preselected: true;
 		readonly package: '@vitejs/devtools-rolldown';
-		readonly version: '^0.8.3';
+		readonly version: '^0.9.2';
 	},
 	{
 		readonly id: 'vite';
 		readonly preselected: true;
 		readonly package: '@vitejs/devtools-vite';
-		readonly version: '^0.8.3';
+		readonly version: '^0.9.2';
 	},
 	{
 		readonly id: 'vitest';
 		readonly preselected: true;
 		readonly package: '@vitejs/devtools-vitest';
-		readonly version: '^0.8.3';
+		readonly version: '^0.9.2';
 	},
 	{
 		readonly id: 'oxc';
 		readonly preselected: false;
 		readonly package: '@vitejs/devtools-oxc';
-		readonly version: '^0.8.3';
+		readonly version: '^0.9.2';
 	}
 ];
 type DevtoolsOptions = {
@@ -204,17 +204,17 @@ declare const adapters: readonly [
 	{
 		readonly id: 'auto';
 		readonly package: '@sveltejs/adapter-auto';
-		readonly version: '^8.0.1';
+		readonly version: '^10.0.0';
 	},
 	{
 		readonly id: 'node';
 		readonly package: '@sveltejs/adapter-node';
-		readonly version: '^6.0.2';
+		readonly version: '^6.0.7';
 	},
 	{
 		readonly id: 'bun';
 		readonly package: '@sveltejs/adapter-bun';
-		readonly version: '^1.0.1';
+		readonly version: '^1.0.3';
 	},
 	{
 		readonly id: 'static';
@@ -224,17 +224,17 @@ declare const adapters: readonly [
 	{
 		readonly id: 'vercel';
 		readonly package: '@sveltejs/adapter-vercel';
-		readonly version: '^7.0.3';
+		readonly version: '^7.0.5';
 	},
 	{
 		readonly id: 'cloudflare';
 		readonly package: '@sveltejs/adapter-cloudflare';
-		readonly version: '^10.0.0';
+		readonly version: '^10.0.1';
 	},
 	{
 		readonly id: 'netlify';
 		readonly package: '@sveltejs/adapter-netlify';
-		readonly version: '^7.0.1';
+		readonly version: '^7.1.1';
 	}
 ];
 type AdapterId = (typeof adapters)[number]['id'];

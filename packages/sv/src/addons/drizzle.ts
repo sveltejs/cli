@@ -135,12 +135,12 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 		addToTypeConfigType({ sv, cwd, language, entry: 'node' });
 
 		// MySQL
-		if (options.mysql === 'mysql2') sv.devDependency('mysql2', '^3.26.0');
+		if (options.mysql === 'mysql2') sv.devDependency('mysql2', '^3.27.0');
 		if (options.mysql === 'planetscale') sv.devDependency('@planetscale/database', '^2.0.0');
 
 		// PostgreSQL
-		if (options.postgresql === 'neon') sv.devDependency('@neondatabase/serverless', '^1.2.1');
-		if (options.postgresql === 'postgres.js') sv.devDependency('postgres', '^4.1.1');
+		if (options.postgresql === 'neon') sv.devDependency('@neondatabase/serverless', '^1.2.2');
+		if (options.postgresql === 'postgres.js') sv.devDependency('postgres', '^4.3.0');
 
 		// SQLite
 		if (options.sqlite === 'better-sqlite3') {

@@ -29,12 +29,12 @@
 		"test": "vitest run"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.65.1",
+		"@playwright/test": "^1.66.1",
 		"@sveltejs/sv-utils": "^0.0.0",
 		"sv": "^0.0.0",
-		"tsdown": "^0.23.7",
-		"vite": "^8.3.8",
-		"vitest": "^5.1.0"
+		"tsdown": "^0.23.11",
+		"vite": "^8.4.5",
+		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
 		"sv": "^0.0.0"

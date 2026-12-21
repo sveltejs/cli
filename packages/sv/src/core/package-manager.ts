@@ -213,8 +213,8 @@ export function addEngineStrict(options: ProjectOptions): void {
 	}
 }
 
-const fallbackNodeVersion = /* update-deps: node@26 */ '^26.15.0';
-const fallbackPnpmVersion = /* update-deps: pnpm */ '^12.29.0';
+const fallbackNodeVersion = /* update-deps: node@26 */ '^26.15.1';
+const fallbackPnpmVersion = /* update-deps: pnpm */ '^12.30.1';
 
 /**
  * When `pnpm` is selected, pin the project's `devEngines` to the pnpm and node
