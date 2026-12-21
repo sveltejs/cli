@@ -104,7 +104,10 @@ function sourceGlobs(directory: string, root = true): { globs: string[]; canGlob
 	let canGlob = !root;
 	for (const entry of entries) {
 		const name = entry.name;
-		if (name.startsWith('.')) continue;
+		if (name.startsWith('.')) {
+			if (entry.isDirectory() || name.endsWith('.svelte')) canGlob = false;
+			continue;
+		}
 		if (name === 'node_modules') {
 			canGlob = false;
 			continue;
