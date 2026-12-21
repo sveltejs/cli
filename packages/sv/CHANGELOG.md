@@ -1,5 +1,11 @@
 # sv
 
+## 1.12.1
+
+### Patch Changes
+
+- fix(migrate): include Svelte sources from workspace and local path dependencies in the TypeScript 7 migration's content mapper ([#1612](https://github.com/sveltejs/cli/pull/1612))
+
 ## 1.12.0
 
 ### Minor Changes
