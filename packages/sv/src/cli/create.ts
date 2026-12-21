@@ -373,6 +373,22 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 		types: language
 	});
 
+	// Until typescript-eslint supports TS 7, give it the TS 6 API while keeping
+	// `tsc` and `svelte-check` on the native compiler (typescript-eslint#10940).
+	if (language === 'typescript' && loadedAddons.some((a) => a.addon.id === 'eslint')) {
+		const { data: pkg } = loadPackageJson(projectPath);
+		const deps = pkg.devDependencies!;
+		deps['@typescript/native'] = `npm:typescript@${deps.typescript}`;
+		deps.typescript = 'npm:@typescript/typescript6@^6.0.2';
+		for (const key of ['check', 'check:watch']) {
+			pkg.scripts![key] = pkg.scripts![key].replace('svelte-check', 'svelte-check --tsgo');
+		}
+		fs.writeFileSync(
+			path.join(projectPath, 'package.json'),
+			JSON.stringify(pkg, null, '\t') + '\n'
+		);
+	}
+
 	if (options.fromPlayground) {
 		await createProjectFromPlayground(options.fromPlayground, projectPath);
 	}
