@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse, transforms } from '@sveltejs/sv-utils';
 import { defineMigrationTask } from '../../../index.ts';
+import { workspaceSourceGlobs } from '../workspace.ts';
 
 const CONTENT_MAPPER_PACKAGE = '@sveltejs/ts-content-mapper';
 
@@ -24,16 +25,23 @@ type TypeConfig = {
 export default defineMigrationTask({
 	id: 'tsconfig',
 	description: 'Register @sveltejs/ts-content-mapper in tsconfig.json / jsconfig.json',
-	run: ({ sv, cwd, file, directory, dependencyVersion }) => {
+	run: ({ sv, cwd, file, directory, dependencyVersion, packageManager }) => {
 		const targetConfigs = configsNeedingMapper(file.typeConfig);
 		if (targetConfigs.length === 0) return;
 
 		const hasTsrs = Boolean(dependencyVersion('tsrs'));
-		const sourceDirectory = path.resolve(cwd, directory.src.replaceAll('\\', '/'));
+		// Workspace globs use real paths. Use the same base for the app and configs when
+		// the project is reached through a symlink (e.g. /var -> /private/var on macOS).
+		const sourceGlobs = [
+			path.resolve(fs.realpathSync(cwd), directory.src.replaceAll('\\', '/'), '**/*'),
+			...workspaceSourceGlobs(cwd, packageManager)
+		];
 
 		for (const configPath of targetConfigs) {
-			const relativeSource = path.relative(path.dirname(configPath), sourceDirectory);
-			const srcGlob = path.posix.join(relativeSource.replaceAll('\\', '/'), '**/*');
+			const configDir = fs.realpathSync(path.dirname(configPath));
+			const include = sourceGlobs.map((glob) =>
+				path.relative(configDir, glob).replaceAll('\\', '/')
+			);
 
 			sv.file(
 				// `typeConfig` is resolved by walking up from `cwd`, so it can sit outside the project
@@ -44,7 +52,7 @@ export default defineMigrationTask({
 					const entry: ContentMapperEntry = {
 						package: CONTENT_MAPPER_PACKAGE,
 						...(hasTsrs ? { extensions: ['.svelte'] } : {}),
-						include: [srcGlob]
+						include
 					};
 
 					if (Array.isArray(data.contentMappers)) {

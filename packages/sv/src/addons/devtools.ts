@@ -4,10 +4,10 @@ import type { AddonOptions } from '../core/options.ts';
 import { ADDON_IDS } from './ids.ts';
 
 export const plugins = [
-	{ id: 'rolldown', preselected: true, package: '@vitejs/devtools-rolldown', version: '^0.8.3' },
-	{ id: 'vite', preselected: true, package: '@vitejs/devtools-vite', version: '^0.8.3' },
-	{ id: 'vitest', preselected: true, package: '@vitejs/devtools-vitest', version: '^0.8.3' },
-	{ id: 'oxc', preselected: false, package: '@vitejs/devtools-oxc', version: '^0.8.3' }
+	{ id: 'rolldown', preselected: true, package: '@vitejs/devtools-rolldown', version: '^0.9.2' },
+	{ id: 'vite', preselected: true, package: '@vitejs/devtools-vite', version: '^0.9.2' },
+	{ id: 'vitest', preselected: true, package: '@vitejs/devtools-vitest', version: '^0.9.2' },
+	{ id: 'oxc', preselected: false, package: '@vitejs/devtools-oxc', version: '^0.9.2' }
 ] as const;
 
 export type DevtoolsOptions = { plugins: Array<(typeof plugins)[number]['id']> };
@@ -36,18 +36,18 @@ const addon: Addon<AddonOptions<DevtoolsOptions>, 'devtools'> = defineAddon({
 		runsAfter(ADDON_IDS.vitest);
 	},
 	run: ({ sv, file, options, dependencyVersion }) => {
-		sv.devDependency('@vitejs/devtools', '^0.8.3');
-		sv.devDependency('@sveltejs/vite-devtools-svelte', '^0.11.0');
+		sv.devDependency('@vitejs/devtools', '^0.9.2');
+		sv.devDependency('@sveltejs/vite-devtools-svelte', '^0.11.1');
 		for (const plugin of plugins.filter((p) => options.plugins.includes(p.id))) {
 			sv.devDependency(plugin.package, plugin.version);
 		}
 
 		// requirements: https://github.com/sveltejs/vite-devtools-svelte#requirements
-		sv.devDependency('vite', '^8.3.5');
-		sv.devDependency('svelte', '^5.46.4');
+		sv.devDependency('vite', '^8.4.5');
+		sv.devDependency('svelte', '^5.63.0');
 		// SvelteKit is optional for the devtools
 		if (dependencyVersion('@sveltejs/kit')) {
-			sv.devDependency('@sveltejs/kit', '^3.3.0');
+			sv.devDependency('@sveltejs/kit', '^3.5.3');
 		}
 
 		sv.file(

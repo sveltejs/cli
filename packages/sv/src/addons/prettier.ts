@@ -19,10 +19,10 @@ export default defineAddon({
 		const tailwindcssInstalled = Boolean(dependencyVersion('tailwindcss'));
 		const mdsvexInstalled = Boolean(dependencyVersion('mdsvex'));
 		if (tailwindcssInstalled) sv.devDependency('prettier-plugin-tailwindcss', '^0.8.1');
-		if (mdsvexInstalled) sv.devDependency('@mdsvex/prettier-plugin', '^0.1.0');
+		if (mdsvexInstalled) sv.devDependency('@mdsvex/prettier-plugin', '^0.1.3');
 
-		sv.devDependency('prettier', '^3.10.1');
-		sv.devDependency('prettier-plugin-svelte', '^4.1.1');
+		sv.devDependency('prettier', '^3.10.3');
+		sv.devDependency('prettier-plugin-svelte', '^4.2.0');
 
 		sv.file(
 			'.prettierignore',
@@ -85,7 +85,7 @@ export default defineAddon({
 		}
 
 		if (eslintInfo.supported) {
-			sv.devDependency('eslint-config-prettier', '^10.1.8');
+			sv.devDependency('eslint-config-prettier', '^10.2.0');
 			sv.file('eslint.config.js', addEslintConfigPrettier);
 		}
 	}
