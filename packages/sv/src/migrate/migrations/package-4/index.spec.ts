@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { log } from '@clack/prompts';
 import { loadPackageJson, type Package } from '@sveltejs/sv-utils';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { prepareSvApi } from '../../../core/engine.ts';
@@ -184,56 +185,104 @@ function setupWithConfig(source: string, file = 'svelte.config.js') {
 	return setup({ ...library, devDependencies: { svelte: '^5.0.0' } }, cwd);
 }
 
-test.each([
-	'preprocess()',
-	'preprocess({ scss: true })',
-	'preprocess({ typescript: true })',
-	'[other(), preprocess({ typescript: {} })]'
-])('blocks TypeScript preprocessing with %s', async (expression) => {
-	const setup = setupWithConfig(`import preprocess from 'svelte-preprocess';
-			const config = { preprocess: ${expression} };
-			export default config;`);
-	await expect(setup).rejects.toThrow(/svelte\.config\.js.*typescript: false.*vitePreprocess/);
-});
-
-test('detects aliased sveltePreprocess in the SvelteKit Vite plugin', async () => {
-	const setup = setupWithConfig(
-		`import { sveltePreprocess as prep } from 'svelte-preprocess';
-		import { sveltekit } from '@sveltejs/kit/vite';
-		export default { plugins: [sveltekit({ preprocess: prep() })] };`,
-		'vite.config.ts'
-	);
-	await expect(setup).rejects.toThrow(/vite\.config\.ts.*typescript: false.*prep\(\)/);
-});
-
-test('detects sveltePreprocess in the standalone Svelte Vite plugin', async () => {
-	const setup = setupWithConfig(
-		`import { defineConfig } from 'vite';
-		import { sveltePreprocess } from 'svelte-preprocess';
-		import { svelte as plugin } from '@sveltejs/vite-plugin-svelte';
-		const plugins = [plugin({ preprocess: sveltePreprocess() })];
-		export default defineConfig({ plugins });`,
-		'vite.config.js'
-	);
-	await expect(setup).rejects.toThrow(/vite\.config\.js.*typescript: false/);
-});
-
-test('detects the standalone TypeScript preprocessor', async () => {
-	const setup = setupWithConfig(`import { typescript } from 'svelte-preprocess';
-		export default { preprocess: typescript() };`);
-	await expect(setup).rejects.toThrow('Remove typescript()');
-});
+function captureWarnings() {
+	const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+	onTestFinished(() => warn.mockRestore());
+	return warn;
+}
 
 test.each([
+	'sveltePreprocess()',
 	'sveltePreprocess({ typescript: false })',
 	'[scss(), vitePreprocess()]',
-	'sveltePreprocess(options)',
-	'sveltePreprocess({ ...options })',
-	'sveltePreprocess({ typescript: enabled })'
-])('leaves disabled, unrelated or dynamic preprocessing alone: %s', async (expression) => {
-	const setup = setupWithConfig(`import { sveltePreprocess, scss } from 'svelte-preprocess';
-			export default { preprocess: ${expression} };`);
-	await expect(setup).resolves.toBeUndefined();
+	'{ markup() {} }',
+	'customPreprocessor'
+])('warns without blocking migration for preprocess: %s', async (expression) => {
+	const warn = captureWarnings();
+	await setupWithConfig(`import sveltePreprocess from 'svelte-preprocess';
+		const config = { preprocess: ${expression} };
+		export default config;`);
+	expect(warn).toHaveBeenCalledExactlyOnceWith(
+		expect.stringMatching(/svelte\.config\.js.*no longer runs preprocessors.*before packaging/)
+	);
+});
+
+test.each([
+	['vite.config.ts', "import { sveltekit as plugin } from '@sveltejs/kit/vite';"],
+	['vite.config.js', "import { svelte as plugin } from '@sveltejs/vite-plugin-svelte';"]
+])('warns about preprocessing in %s', async (file, plugin) => {
+	const warn = captureWarnings();
+	await setupWithConfig(
+		`import { defineConfig } from 'vite';
+		${plugin}
+		const plugins = [plugin({ preprocess: vitePreprocess() })];
+		export default defineConfig({ plugins });`,
+		file
+	);
+	expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(file));
+});
+
+test.each(['[]', 'false', 'null', 'undefined'])(
+	'does not warn for preprocess: %s and the default extension',
+	async (expression) => {
+		const warn = captureWarnings();
+		await setupWithConfig(`export default { preprocess: ${expression}, extensions: ['.svelte'] };`);
+		expect(warn).not.toHaveBeenCalled();
+	}
+);
+
+test('warns about custom component extensions even without a preprocessor', async () => {
+	const warn = captureWarnings();
+	await setupWithConfig(`export default { extensions: ['.svelte', '.svx'] };`);
+	expect(warn).toHaveBeenCalledExactlyOnceWith(
+		expect.stringMatching(/custom component extensions.*\.svelte/)
+	);
+});
+
+test('checks both the Svelte config and inline Vite options', async () => {
+	const cwd = tempDir();
+	const warn = captureWarnings();
+	fs.writeFileSync(path.join(cwd, 'svelte.config.js'), 'export default { preprocess: scss() };');
+	fs.writeFileSync(
+		path.join(cwd, 'vite.config.js'),
+		`import { svelte } from '@sveltejs/vite-plugin-svelte';
+		export default { plugins: [svelte({ extensions: ['.svelte', '.svx'] })] };`
+	);
+	await setup({ ...library, devDependencies: { svelte: '^5.0.0' } }, cwd);
+	expect(warn).toHaveBeenCalledWith(expect.stringMatching(/svelte\.config\.js.*preprocessors/));
+	expect(warn).toHaveBeenCalledWith(
+		expect.stringMatching(/vite\.config\.js.*custom component extensions/)
+	);
+});
+
+test('moves explicitly exported declaration maps without requiring a project mapper for --input', async () => {
+	const cwd = tempDir();
+	const warn = captureWarnings();
+	const pkg = {
+		...library,
+		devDependencies: { svelte: '^5.60.0', '@sveltejs/ts-content-mapper': '^0.2.1' },
+		scripts: { prepack: 'svelte-package --input lib' },
+		exports: {
+			'./map': './dist/index.d.ts.map',
+			'./component-map': './dist/Foo.svelte.d.ts.map'
+		}
+	};
+	fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify(pkg));
+	fs.mkdirSync(path.join(cwd, 'lib'));
+	for (const file of ['index.ts', 'Foo.svelte']) {
+		fs.writeFileSync(path.join(cwd, 'lib', file), '');
+	}
+	const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
+	const { sv, finalize } = prepareSvApi(workspace, { deferWrites: packageJson.deferWrites });
+	await packageJson.run({ ...workspace, sv });
+	await finalize();
+	expect(loadPackageJson(cwd).data).toMatchObject({
+		exports: {
+			'./map': './dist/types/index.d.ts.map',
+			'./component-map': './dist/types/Foo.d.svelte.ts.map'
+		}
+	});
+	expect(warn).not.toHaveBeenCalled();
 });
 
 test('rejects projects without @sveltejs/package', async () => {

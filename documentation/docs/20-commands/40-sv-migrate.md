@@ -76,21 +76,15 @@ Declaration tags require Svelte 5.56, so the migration updates `svelte` in your 
 
 Migrates a Svelte 5 or SvelteKit 3 project to TypeScript 7.1 using content mappers. SvelteKit projects also get explicit type annotations for `.ts` and `.js` files (`+page`, `+page.server`, `+layout`, `+layout.server`, `+server`, hooks, and param matchers) that previously relied on automatic type annotations - TypeScript 7 doesn't provide a way anymore to hook into `.ts` and `.js` files. SvelteKit projects on version 2 or earlier must run `sv migrate sveltekit-3` first.
 
-### `package-4`
-
-Upgrades a library from `@sveltejs/package` 3 to 4. If you're not using Svelte 5 yet, run `sv migrate svelte-5` first. Run `sv migrate typescript-7` first if your library uses SvelteKit before 3.5 or uses `svelte-check` (including via `sv check`) without the Svelte content mapper. In a workspace, run it in each affected library, even if another package has already upgraded the shared TypeScript version.
-
-The migration removes `typesVersions` from `package.json` because version 4 requires a module resolution mode that understands `exports`. Generated declarations take precedence over handwritten ones.
-
-Runtime files and declarations now live in separate `src/` and `types/` directories inside the package output. If you list individual files or globs in `package.json`'s `files` field, update them and run `npm pack --dry-run` to check that both directories are published.
-
-`sveltePreprocess()` handles TypeScript by default. The migration stops if it detects this in a simple configuration. Set `typescript: false` or remove `sveltePreprocess()` first. If you need to transpile TypeScript in components, use `vitePreprocess({ script: true })` instead (see the [migration guide](/docs/kit/packaging#Migrating-from-version-3-to-4)).
-
 If your project uses `catalog:` or `catalog:name`, the migration updates the referenced versions in `pnpm-workspace.yaml` (pnpm), `.yarnrc.yml` (Yarn), or the workspace root `package.json` (Bun). It shows the proposed changes and asks for confirmation before writing any files. Other packages using the same entries will also get the new versions. To migrate just one app, give it separate catalog entries or inline versions first.
 
 When adding the Svelte content mapper, the migration looks for Svelte source files in workspace and local dependencies. If you add a dependency later or change how it's installed, you may need to update the mapper's `include` paths in `tsconfig.json` or `jsconfig.json`.
 
 The migration skips components with sibling declarations so that TypeScript uses their public types. If a package exports a `.svelte` file directly and TypeScript reports `TS18140` despite a sibling `.svelte.d.ts` file, add a `types` condition pointing to the declaration before the runtime conditions in the package's `exports` map.
+
+### `package-4`
+
+Upgrades a library from `@sveltejs/package` 3 to 4. If you're not using Svelte 5 yet, run `sv migrate svelte-5` first. Run `sv migrate typescript-7` first if your library uses SvelteKit before 3.5 or uses `svelte-check` (including via `sv check`) without the Svelte content mapper.
 
 ## Legacy migrations
 

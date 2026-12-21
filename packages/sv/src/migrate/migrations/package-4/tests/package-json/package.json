@@ -36,7 +36,6 @@
 		"./components-raw/*": { "types": "./dist/components/*.d.ts", "svelte": "./dist/components/*" },
 		"./stores-raw/*": { "types": "./dist/stores/*.d.ts", "default": "./dist/stores/*" },
 		"./nested": { "import": { "default": "./dist/bar.js" }, "require": null },
-		"./esm-module": "./dist/util.mjs",
 		"./bar": "./dist/bar.js",
 		"./conditional": {
 			"svelte": "./dist/bar.js",

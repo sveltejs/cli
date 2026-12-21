@@ -53,10 +53,6 @@
 			"default": "./dist/src/stores/*"
 		} },
 		"./nested": { "import": { "types": "./dist/types/bar.d.ts", "default": "./dist/src/bar.js" }, "require": null },
-		"./esm-module": {
-			"types": "./dist/types/util.d.mts",
-			"default": "./dist/src/util.mjs"
-		},
 		"./bar": {
 			"types": "./dist/types/bar.d.ts",
 			"default": "./dist/src/bar.js"
@@ -90,7 +86,7 @@
 			"types": "./build/utils/types/*",
 			"default": "./build/utils/src/*"
 		},
-		"./Custom": { "svelte": "./dist/src/Custom.svelte" },
+		"./Custom": { "svelte": "./dist/Custom.svelte" },
 		"./theme": "./theme files/src/theme.css",
 		"./other": "./other/index.js",
 		"./fallback": [{

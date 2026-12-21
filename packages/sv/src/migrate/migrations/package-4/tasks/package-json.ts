@@ -4,9 +4,7 @@ import * as p from '@clack/prompts';
 import {
 	fileExists,
 	isVersionUnsupportedBelow,
-	js,
 	minVersion,
-	svelteConfig,
 	transforms,
 	type Package
 } from '@sveltejs/sv-utils';
@@ -34,39 +32,22 @@ type Build = {
 	types: boolean;
 };
 
-type Layout = { builds: Build[]; extensions: string[]; upgrading: boolean };
+type Layout = { builds: Build[]; upgrading: boolean };
 
 export default defineMigrationTask({
 	deferWrites: true,
 	id: 'package-json',
 	description: 'Update dependencies and entry points for @sveltejs/package 4',
 	run: (options) => {
-		const { sv, cwd, directory, dependencyVersion } = options;
+		const { sv, cwd, directory } = options;
 		sv.file(
 			'package.json',
 			transforms.json<Library>(({ data }) => {
 				const layout = {
 					builds: getBuilds(data.scripts, cwd, directory.lib),
-					extensions: getExtensions(cwd),
 					upgrading: upgrade(options, data, '@sveltejs/package', '^4.0.0')
 				};
 				upgrade(options, data, 'typescript', '^7.1.0');
-
-				// typescript-7 registers a mapper for the project's source directory. The packager
-				// reuses its include patterns, even when --input points somewhere else.
-				const src = resolve(cwd, directory.src);
-				for (const { input, types } of layout.builds) {
-					if (
-						types &&
-						input !== src &&
-						!input.startsWith(src + sep) &&
-						dependencyVersion('@sveltejs/ts-content-mapper')
-					) {
-						p.log.warn(
-							`Make sure the Svelte content mapper's include patterns cover ${relative(cwd, input) || '.'} or pass a separate --tsconfig to svelte-package to generate component declarations.`
-						);
-					}
-				}
 
 				const files = data.files?.map((pattern) => posix.normalize(`${pattern}/`));
 				if (
@@ -133,22 +114,6 @@ function upgrade(
 	return true;
 }
 
-// svelte-package also emits files with custom component extensions as .svelte.
-function getExtensions(cwd: string): string[] {
-	try {
-		const config = svelteConfig.read(cwd)?.config;
-		const extensions = config && js.object.findProperty(config, { name: 'extensions' })?.value;
-		if (extensions?.type === 'ArrayExpression') {
-			return extensions.elements.flatMap((item) =>
-				item?.type === 'Literal' && typeof item.value === 'string' ? [item.value] : []
-			);
-		}
-	} catch {
-		// Don't execute dynamic configs.
-	}
-	return [];
-}
-
 function getBuilds(scripts: Package['scripts'], cwd: string, lib: string): Build[] {
 	const builds: Build[] = [];
 	for (const script of Object.values(scripts ?? {})) {
@@ -198,13 +163,12 @@ function implicitTypes(path: string, layout: Layout, field: 'main' | 'exports') 
 	const match = matchOutput(path, layout);
 	if (!match) return;
 	const { build, candidates, file } = match;
-	const extension = /\.([cm]?)js$/;
-	if (!extension.test(file) && !file.endsWith('*')) return;
+	if (!file.endsWith('.js') && !file.endsWith('*')) return;
 
 	// Handwritten declarations are copied even with --no-types or when a separate
 	// build step provides the JavaScript that used to sit alongside them.
 	if (!build?.types) {
-		const declaration = file.replace(extension, '.d.$1ts');
+		const declaration = file.replace(/\.js$/, '.d.ts');
 		if (!candidates.some((other) => hasInput(other, declaration, 'declaration'))) return;
 	} else if (!file.includes('*') && !hasSource(build, file)) {
 		const hint = field === 'main' ? 'field' : 'condition before the runtime conditions in exports';
@@ -213,7 +177,7 @@ function implicitTypes(path: string, layout: Layout, field: 'main' | 'exports') 
 	}
 
 	// For a pass-through wildcard TypeScript substitutes the extension itself.
-	return path.replace(extension, '.d.$1ts');
+	return path.replace(/\.js$/, '.d.ts');
 }
 
 // When "*" captures "Button.svelte", "*.d.ts" can no longer describe both
@@ -285,7 +249,7 @@ function migrateEntry(target: Target, layout: Layout, mode: Mode = 'infer'): Tar
 	return target;
 }
 
-const declarationFile = /\.d(?:\.[^./]+)?\.[cm]?ts$/;
+const declarationFile = /\.d(?:\.[^./]+)?\.ts(?:\.map)?$/;
 
 // Unlike filesystem globs, a package export's * can capture nested paths.
 // Only enumerate inputs for wildcard exports, and share the scan across entries.
@@ -308,11 +272,10 @@ function hasInput(build: Build, file: string, kind?: 'runtime' | 'declaration'):
 	});
 }
 
-function hasSource(build: Build, file: string, extensions: string[] = [], types = false): boolean {
+function hasSource(build: Build, file: string, types = false): boolean {
 	if (hasInput(build, file, types ? undefined : 'runtime')) return true;
-	if (file.endsWith('.svelte'))
-		return extensions.some((ext) => hasInput(build, file.slice(0, -7) + ext));
 	if (file.endsWith('.js')) return hasInput(build, file.slice(0, -3) + '.ts', 'runtime');
+	if (types && file.endsWith('.map')) file = file.slice(0, -4);
 	if (file.endsWith('.d.ts')) {
 		const base = file.slice(0, -5);
 		return (
@@ -320,7 +283,6 @@ function hasSource(build: Build, file: string, extensions: string[] = [], types 
 			((base.endsWith('.svelte') || base.endsWith('*')) && hasInput(build, base))
 		);
 	}
-	if (/\.d\.[cm]ts$/.test(file)) return hasInput(build, file.replace(/\.d\.([cm])ts$/, '.$1js'));
 	return false;
 }
 
@@ -333,14 +295,14 @@ function matchOutput(path: string, layout: Layout, types = false) {
 	const declaration = types || declarationFile.test(path);
 	const directory = declaration ? 'types/' : 'src/';
 	const candidates = layout.builds.filter((build) => build.output === output);
-	const source = candidates.find((build) => hasSource(build, file, layout.extensions, declaration));
+	const source = candidates.find((build) => hasSource(build, file, declaration));
 
 	// A sibling may have upgraded a shared catalog without touching this manifest.
 	// Only double a prefix if it uniquely identifies a real v3 input subdirectory.
 	if (!layout.upgrading && file.startsWith(directory)) {
 		if (!source) return;
 		const stripped = file.slice(directory.length);
-		if (candidates.some((build) => hasSource(build, stripped, layout.extensions, declaration))) {
+		if (candidates.some((build) => hasSource(build, stripped, declaration))) {
 			p.log.warn(
 				`Left ${path} unchanged because both ${file} and ${stripped} match package inputs. Check the output path manually.`
 			);
@@ -369,11 +331,12 @@ function movePath(path: string, layout: Layout, types = false, runeModule = fals
 		return path;
 	}
 
-	if (build.types && !runeModule && file.endsWith('.svelte.d.ts')) {
-		const base = file.slice(0, -5);
+	const component = /\.svelte\.d\.ts(\.map)?$/;
+	if (build.types && !runeModule && component.test(file)) {
+		const base = file.replace(component, '.svelte');
 		// A type-only export may have no runtime condition to identify a rune module.
 		if (hasInput(build, base) || (!hasInput(build, file) && !hasSource(build, `${base}.js`))) {
-			file = file.replace(/\.svelte\.d\.ts$/, '.d.svelte.ts');
+			file = file.replace(component, '.d.svelte.ts$1');
 		}
 	}
 	return prefix + directory + file;

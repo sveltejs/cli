@@ -1,3 +1,4 @@
+import { log } from '@clack/prompts';
 import {
 	color,
 	isVersionUnsupportedBelow,
@@ -5,8 +6,7 @@ import {
 	loadFile,
 	minVersion,
 	parse,
-	svelteConfig,
-	type AstTypes
+	svelteConfig
 } from '@sveltejs/sv-utils';
 import { findTypeConfig } from '../../../core/workspace.ts';
 import { isKitProject } from '../../dependencies.ts';
@@ -25,31 +25,13 @@ function usesSvelte5(range: string): boolean {
 	}
 }
 
-function autoProcessesTypeScript(call: AstTypes.CallExpression): boolean {
-	// sveltePreprocess() includes TypeScript by default. Don't guess about dynamic options.
-	const options = call.arguments[0];
-	if (!options) return true;
-	if (options.type !== 'ObjectExpression') return false;
-	if (options.properties.some((p) => p.type === 'SpreadElement' || p.computed)) return false;
-
-	const ts = js.object.findProperty(options, { name: 'typescript' })?.value;
-	return !ts || ts.type === 'ObjectExpression' || (ts.type === 'Literal' && ts.value === true);
-}
-
-// svelteConfig.read handles svelte.config and sveltekit(), but the packager also
-// reads inline options from the standalone Svelte Vite plugin.
+// svelteConfig.read handles svelte.config and sveltekit(), but not the standalone Vite plugin.
 function standaloneConfig(cwd: string) {
 	for (const ext of ['js', 'mjs', 'ts', 'cjs', 'mts', 'cts']) {
 		const path = `vite.config.${ext}`;
 		const source = loadFile(cwd, path);
 		if (!source) continue;
-		let ast;
-		try {
-			({ ast } = parse.script(source));
-		} catch {
-			// An unparseable Vite config shouldn't hide a static svelte.config.
-			return;
-		}
+		const { ast } = parse.script(source);
 		const binding = js.imports
 			.bindings(ast, { from: '@sveltejs/vite-plugin-svelte', name: 'svelte' })
 			.find((b) => !b.isType);
@@ -69,50 +51,48 @@ function standaloneConfig(cwd: string) {
 			)
 				continue;
 			const config = plugin.arguments[0];
-			if (
-				config?.type === 'ObjectExpression' &&
-				js.object.findProperty(config, { name: 'preprocess' })
-			) {
-				return { ast, config, location: { path } };
-			}
+			if (config?.type === 'ObjectExpression') return { config, location: { path } };
 		}
 		return;
 	}
 }
 
-function checkPreprocess(cwd: string) {
-	let config;
-	try {
-		config = standaloneConfig(cwd) ?? svelteConfig.read(cwd);
-	} catch {
-		// Don't execute dynamic configs to determine which preprocessors are enabled.
-		return;
-	}
-	if (!config) return;
+function warnAboutUnsupportedOptions(cwd: string) {
+	// A standalone Vite plugin can supply options alongside a svelte.config file.
+	for (const read of [standaloneConfig, svelteConfig.read]) {
+		let config;
+		try {
+			config = read(cwd);
+		} catch {
+			// Don't execute dynamic configs to determine which options are enabled.
+			continue;
+		}
+		if (!config) continue;
 
-	const preprocess = js.object.findProperty(config.config, { name: 'preprocess' })?.value;
-	if (!preprocess) return;
-	const bindings = js.imports.bindings(config.ast, { from: 'svelte-preprocess' });
-	const entries = preprocess.type === 'ArrayExpression' ? preprocess.elements : [preprocess];
-	for (const entry of entries) {
-		if (entry?.type !== 'CallExpression' || entry.callee.type !== 'Identifier') continue;
-		const name = entry.callee.name;
-		const binding = bindings.find((b) => !b.isType && b.local === name);
-		if (!binding) continue;
+		const { config: options, location } = config;
+		const preprocess = js.object.findProperty(options, { name: 'preprocess' })?.value;
+		if (
+			preprocess &&
+			!(preprocess.type === 'Literal' && !preprocess.value) &&
+			!(preprocess.type === 'Identifier' && preprocess.name === 'undefined') &&
+			!(preprocess.type === 'ArrayExpression' && !preprocess.elements.length)
+		) {
+			log.warn(
+				`${location.path} configures preprocessing, but @sveltejs/package 4 no longer runs preprocessors. ` +
+					'If your library components need preprocessing, create a two-step process where you output preprocessed files into a tmp folder first, then run packaging on that folder.'
+			);
+		}
 
-		let fix;
-		if (binding.imported === 'typescript') {
-			fix = `Remove ${name}()`;
-		} else if (binding.imported === 'default' || binding.imported === 'sveltePreprocess') {
-			if (!autoProcessesTypeScript(entry)) continue;
-			fix = `Set typescript: false in ${name}()`;
-		} else continue;
-
-		throw new Error(
-			`${config.location.path} uses svelte-preprocess to transpile TypeScript. ` +
-				`${fix} before migrating to @sveltejs/package 4. ` +
-				`If you need script preprocessing, use ${color.command('vitePreprocess({ script: true })')} from @sveltejs/vite-plugin-svelte instead.`
-		);
+		const extensions = js.object.findProperty(options, { name: 'extensions' })?.value;
+		if (
+			extensions?.type === 'ArrayExpression' &&
+			extensions.elements.some((item) => item?.type === 'Literal' && item.value !== '.svelte')
+		) {
+			log.warn(
+				`${location.path} uses custom component extensions, which @sveltejs/package 4 no longer supports. ` +
+					'Convert library components to .svelte files and check their exports in package.json.'
+			);
+		}
 	}
 }
 
@@ -137,7 +117,7 @@ export default defineMigration({
 			);
 		}
 
-		checkPreprocess(cwd);
+		warnAboutUnsupportedOptions(cwd);
 
 		// Even the --no-types library template runs svelte-kit sync before packaging.
 		const kit = isKitProject(cwd, pkg) && dependencyVersion('@sveltejs/kit');
