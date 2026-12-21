@@ -55,6 +55,7 @@ type SelectQuestion<Value> = {
 		label?: string;
 		hint?: string;
 	}>;
+	searchable?: boolean;
 };
 type MultiSelectQuestion<Value> = {
 	type: 'multiselect';

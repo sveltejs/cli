@@ -24,6 +24,7 @@ vi.mock('@clack/prompts', async (importOriginal) => {
 	return {
 		...actual,
 		select: vi.fn(),
+		autocomplete: vi.fn(),
 		multiselect: vi.fn(),
 		autocompleteMultiselect: vi.fn(),
 		spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
@@ -60,12 +61,14 @@ afterAll(() => {
 	}
 });
 
+const autocomplete = vi.mocked(p.autocomplete);
 const multiselect = vi.mocked(p.multiselect);
-const autocomplete = vi.mocked(p.autocompleteMultiselect);
+const autocompleteMultiselect = vi.mocked(p.autocompleteMultiselect);
 afterEach(() => {
 	select.mockReset();
-	multiselect.mockReset();
 	autocomplete.mockReset();
+	multiselect.mockReset();
+	autocompleteMultiselect.mockReset();
 });
 
 const POSTGRES = { database: 'postgresql', postgresql: 'postgres.js', docker: false } as const;
@@ -117,6 +120,42 @@ async function prompt(addons: Array<Addon<any, any>>, cliOptions: Record<string,
 }
 
 const ids = (loaded: Array<{ addon: AddonDefinition }>) => loaded.map(({ addon }) => addon.id);
+
+describe('searchable select', () => {
+	const addon = defineAddon({
+		id: 'example',
+		options: defineAddonOptions()
+			.add('template', {
+				question: 'Which template?',
+				type: 'select',
+				searchable: true,
+				default: 'base',
+				options: [{ value: 'demo', label: 'Demo', hint: 'With examples' }, { value: 'base' }]
+			})
+			.build(),
+		run: () => {}
+	});
+
+	it('uses autocomplete with the configured default and options', async () => {
+		autocomplete.mockResolvedValueOnce('demo');
+		const { answers } = await prompt([addon], { example: [] });
+
+		expect(autocomplete).toHaveBeenCalledWith({
+			message: 'Which template?',
+			initialValue: 'base',
+			options: addon.options.template.options
+		});
+		expect(select).not.toHaveBeenCalled();
+		expect(answers.example.template).toBe('demo');
+	});
+
+	it('skips the prompt when the CLI supplies the answer', async () => {
+		const { answers } = await prompt([addon], { example: ['template:demo'] });
+
+		expect(autocomplete).not.toHaveBeenCalled();
+		expect(answers.example.template).toBe('demo');
+	});
+});
 
 describe('preferred options', () => {
 	it('adds dependencies with preferred options from a CLI-selected template', async () => {
@@ -295,15 +334,15 @@ describe('add-on picker', () => {
 		multiselect.mockResolvedValue(['community']);
 		const { loadedAddons } = await prompt([], {});
 		expect(ids(loadedAddons)).toEqual([]);
-		expect(autocomplete).not.toHaveBeenCalled();
+		expect(autocompleteMultiselect).not.toHaveBeenCalled();
 		expect(vi.mocked(p.log.info)).toHaveBeenCalledWith(expect.stringContaining('offline'));
 	});
 
 	it('continues with official picks when [community] selects nothing', async () => {
 		multiselect.mockResolvedValue(['prettier', 'community']);
-		autocomplete.mockResolvedValue([]);
+		autocompleteMultiselect.mockResolvedValue([]);
 		const { loadedAddons } = await prompt([], {});
 		expect(ids(loadedAddons)).toEqual(['prettier']);
-		expect(autocomplete).toHaveBeenCalledOnce();
+		expect(autocompleteMultiselect).toHaveBeenCalledOnce();
 	});
 });
