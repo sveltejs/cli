@@ -58,10 +58,9 @@ async function replace_async(string, regexp, replacer) {
  * TypeScript-complete `package.json`. `checkjs` only rewrites the tsconfig
  * path in the check scripts; `none` drops typechecking entirely.
  * @param {PackageJSON} pkg
- * @param {string} template
  * @returns {Record<LanguageType, PackageJSON>}
  */
-function package_variants(pkg, template) {
+function package_variants(pkg) {
 	const typescript = pkg;
 	const checkjs = structuredClone(pkg);
 	const none = structuredClone(pkg);
@@ -79,12 +78,8 @@ function package_variants(pkg, template) {
 
 	if (none.devDependencies) {
 		delete none.devDependencies['svelte-check'];
-
-		// `svelte-package` still needs TypeScript and the mapper to emit declarations.
-		if (template !== 'library') {
-			delete none.devDependencies.typescript;
-			delete none.devDependencies['@sveltejs/ts-content-mapper'];
-		}
+		delete none.devDependencies.typescript;
+		delete none.devDependencies['@sveltejs/ts-content-mapper'];
 	}
 
 	return { typescript, checkjs, none };
@@ -141,7 +136,7 @@ export async function generate_kit_template(dist) {
 				contents = replaceWorkspace(contents, 'sv', getVersion('sv'));
 				contents = replaceWorkspace(contents, '@sveltejs/sv-utils', getVersion('sv-utils'));
 
-				const variants = package_variants(JSON.parse(contents), template);
+				const variants = package_variants(JSON.parse(contents));
 				fs.writeFileSync(path.join(dir, 'package.json'), contents);
 				for (const lang of /** @type {LanguageType[]} */ (['typescript', 'checkjs', 'none'])) {
 					types[lang].push({ name, contents: JSON.stringify(variants[lang], null, '\t') + '\n' });
@@ -157,7 +152,7 @@ export async function generate_kit_template(dist) {
 				types.checkjs.push({ name: 'jsconfig.json', contents: jsconfig });
 
 				let unchecked = jsconfig;
-				if (template !== 'library' && name === 'tsconfig.json') {
+				if (name === 'tsconfig.json') {
 					const config = JSON.parse(jsconfig);
 					delete config.contentMappers;
 					const json = JSON.stringify(config, null, '\t');

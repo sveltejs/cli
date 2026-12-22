@@ -6,6 +6,7 @@ import { parse } from '@sveltejs/sv-utils';
 import * as find from 'empathic/find';
 import { exec } from 'tinyexec';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { shouldUseTsgo } from '../check.ts';
 
 /** Matches `sv@1.2.3`, `sv@0.0.0-next.0`, `sv@1.0.0-rc.1+build.5`. */
 const SV_VERSION_REGEX = /sv@\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?/g;
@@ -469,6 +470,77 @@ catalog:
 		expect(retry.exitCode, retry.stdout + retry.stderr).toBe(0);
 		expect(fs.readFileSync(component, 'utf8')).toContain('{const x = $derived(1)}');
 		expect(fs.readFileSync(catalog, 'utf8')).toContain('svelte: ^5.56.0');
+	});
+
+	it.for(['dependencies', 'devDependencies'])(
+		'aliases catalog TypeScript locally in %s for ESLint',
+		async (section, { onTestFinished }) => {
+			const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-eslint-'));
+			onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+			const cwd = path.join(root, 'app');
+			fs.mkdirSync(cwd);
+			const catalog = path.join(root, 'pnpm-workspace.yaml');
+			const yaml = 'packages: [app]\ncatalogs:\n  tools:\n    typescript: ~7.1.2\n';
+			fs.writeFileSync(catalog, yaml);
+			fs.writeFileSync(path.join(cwd, 'tsconfig.json'), '{}');
+			const manifest = path.join(cwd, 'package.json');
+			fs.writeFileSync(
+				manifest,
+				JSON.stringify({
+					[section]: { typescript: 'catalog:tools' },
+					scripts: {
+						check: 'npm exec svelte-check && npm exec -- svelte-check',
+						custom: 'npm exec svelte-check -- --tsconfig custom.json',
+						svelte: 'svelte-check --no-tsconfig'
+					}
+				})
+			);
+
+			const result = await runClosedStdin(['add', 'eslint', '--no-git-check', '--no-install'], cwd);
+			expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+			const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+			expect(fs.readFileSync(catalog, 'utf8')).toBe(yaml);
+			expect(pkg[section].typescript).toBe('npm:@typescript/typescript6@^6.0.2');
+			expect(pkg[section]['@typescript/native']).toBe('npm:typescript@~7.1.2');
+			expect(pkg.scripts.check).toBe(
+				'npm exec -- svelte-check --tsgo && npm exec -- svelte-check --tsgo'
+			);
+			expect(pkg.scripts.custom).toBe('npm exec -- svelte-check --tsgo --tsconfig custom.json');
+			expect(pkg.scripts.svelte).toBe('svelte-check --no-tsconfig');
+
+			expect(shouldUseTsgo(root, ['--workspace', 'app'])).toBe(true);
+			expect(shouldUseTsgo(root, ['--workspace=.', '--tsconfig', 'app/tsconfig.json'])).toBe(true);
+			expect(shouldUseTsgo(cwd, ['--no-tsconfig'])).toBe(false);
+
+			// A workspace can inherit the compiler from the root or declare its own.
+			fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg));
+			fs.writeFileSync(manifest, '{}');
+			expect(shouldUseTsgo(root, ['--workspace', 'app'])).toBe(true);
+			fs.writeFileSync(manifest, '{"devDependencies":{"typescript":"^6.0.0"}}');
+			expect(shouldUseTsgo(root, ['--workspace', 'app'])).toBe(false);
+		}
+	);
+
+	it('keeps the TypeScript aliases together when an ESLint catalog update needs confirmation', async ({
+		onTestFinished
+	}) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-eslint-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		const manifest = path.join(cwd, 'package.json');
+		const pkg = JSON.stringify({ devDependencies: { typescript: '^7.1.2', eslint: 'catalog:' } });
+		fs.writeFileSync(manifest, pkg);
+		fs.writeFileSync(path.join(cwd, 'tsconfig.json'), '{}');
+		fs.writeFileSync(path.join(cwd, 'pnpm-workspace.yaml'), 'catalog:\n  eslint: ^9.0.0\n');
+		const args = ['add', 'eslint', '--no-git-check', '--no-install'];
+		const blocked = await runClosedStdin(args, cwd);
+		expect(blocked.exitCode).toBe(1);
+		expect(blocked.stdout).toContain('--update-catalogs');
+		expect(fs.readFileSync(manifest, 'utf8')).toBe(pkg);
+		const retry = await runClosedStdin([...args, '--update-catalogs'], cwd);
+		expect(retry.exitCode, retry.stdout + retry.stderr).toBe(0);
+		expect(
+			JSON.parse(fs.readFileSync(manifest, 'utf8')).devDependencies['@typescript/native']
+		).toBe('npm:typescript@^7.1.2');
 	});
 
 	it('exits nonzero when an add-on cannot resolve a catalog entry', async ({ onTestFinished }) => {

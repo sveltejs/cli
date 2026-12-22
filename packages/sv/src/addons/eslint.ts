@@ -6,7 +6,9 @@ import {
 	svelteConfig,
 	transforms
 } from '@sveltejs/sv-utils';
+import { readCatalog } from '../core/catalogs.ts';
 import { defineAddon } from '../core/config.ts';
+import { findWorkspaceRoot } from '../core/workspace.ts';
 import {
 	addEslintConfigPrettier,
 	addToTypeConfigInclude,
@@ -22,7 +24,7 @@ export default defineAddon({
 	shortDescription: 'linter',
 	homepage: 'https://eslint.org',
 	options: {},
-	run: ({ sv, language, dependencyVersion, file, cwd }) => {
+	run: ({ sv, language, dependencyVersion, file, cwd, packageManager }) => {
 		const typescript = language === 'ts';
 		const kitVersion = dependencyVersion('@sveltejs/kit');
 		const prettierInstalled = Boolean(dependencyVersion('prettier'));
@@ -72,25 +74,37 @@ export default defineAddon({
 
 				// Until typescript-eslint supports TS 7, give it the TS 6 API while keeping
 				// `tsc` and `svelte-check` on the native compiler (typescript-eslint#10940).
-				const deps = data.devDependencies;
+				const deps = data.dependencies?.typescript ? data.dependencies : data.devDependencies;
 				if (
 					!typescript ||
 					!deps?.typescript ||
-					!isRangeWithin(deps.typescript, '^7.0.0') ||
-					deps['@typescript/native'] ||
+					data.devDependencies?.['@typescript/native'] ||
 					data.dependencies?.['@typescript/native']
 				) {
 					return;
 				}
 
-				const ts6 = 'npm:@typescript/typescript6@^6.0.2';
-				sv.devDependency('@typescript/native', `npm:typescript@${deps.typescript}`);
-				sv.devDependency('typescript', ts6);
+				let range = deps.typescript;
+				if (range.startsWith('catalog:')) {
+					const root = findWorkspaceRoot(cwd, packageManager);
+					range = readCatalog(cwd, root, packageManager).get('typescript', range).range;
+				}
+				if (!isRangeWithin(range, '^7.0.0')) return;
+
+				// Replace the reference locally, never downgrade a shared TypeScript catalog.
+				deps.typescript = 'npm:@typescript/typescript6@^6.0.2';
+				const add = deps === data.dependencies ? sv.dependency : sv.devDependency;
+				add('@typescript/native', `npm:typescript@${range}`);
 
 				const scripts = data.scripts ?? {};
 				for (const [name, script] of Object.entries(scripts)) {
 					scripts[name] = script.replace(/[^;&|]+/g, (command) => {
-						if (command.includes('--tsgo')) return command;
+						// Move npm's separator before the binary so npm forwards all svelte-check flags.
+						command = command.replace(
+							/^(\s*(?:\w+=\S+\s+)*)npm exec\s+svelte-check(?:\s+--)?(?=\s|$)/,
+							'$1npm exec -- svelte-check'
+						);
+						if (command.includes('--tsgo') || command.includes('--no-tsconfig')) return command;
 						// Match direct calls and package manager wrappers, not arguments like `echo svelte-check`.
 						return command.replace(
 							/^\s*(?:\w+=\S+\s+)*(?:(?:p?npm exec|pnpm|npx|yarn|bunx)\s+(?:--\s+)?)?svelte-check(?=\s|$)/,
