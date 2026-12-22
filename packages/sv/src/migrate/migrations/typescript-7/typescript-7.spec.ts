@@ -1503,6 +1503,7 @@ export default { plugins: [sveltekit({ files: { src: '${src}' } })] };`,
 				async (cwd) => {
 					expect(await runTasks(cwd, [tsconfigTask])).toEqual(new Set(['config/web.json']));
 					expect(JSON.parse(fs.readFileSync(path.join(cwd, 'config/web.json'), 'utf8'))).toEqual({
+						compilerOptions: { customConditions: ['svelte-strict'] },
 						include: [`../${src}/**/*.svelte`],
 						contentMappers: [
 							{ package: '@sveltejs/ts-content-mapper', include: [`../${src}/**/*`] }
@@ -1527,6 +1528,7 @@ export default { plugins: [sveltekit({ files: { src: 'source' } })] };`
 					new Set(['../tsconfig.json'])
 				);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
+					compilerOptions: { customConditions: ['svelte-strict'] },
 					include: ['app/source'],
 					contentMappers: [{ package: '@sveltejs/ts-content-mapper', include: ['app/source/**/*'] }]
 				});
@@ -1544,6 +1546,7 @@ export default { plugins: [sveltekit({ files: { src: 'source' } })] };`
 			async (cwd) => {
 				await runTasks(cwd, [tsconfigTask]);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
+					compilerOptions: { customConditions: ['svelte-strict'] },
 					contentMappers: [{ package: '@sveltejs/ts-content-mapper', include: ['**/*'] }]
 				});
 			}
@@ -1585,6 +1588,7 @@ export default config;`
 				]);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
 					extends: '$app/tsconfig',
+					compilerOptions: { customConditions: ['svelte-strict'] },
 					include: ['source'],
 					contentMappers: [{ package: '@sveltejs/ts-content-mapper', include: ['source/**/*'] }]
 				});
@@ -1601,10 +1605,13 @@ export default config;`
 	});
 
 	test(
-		'adds contentMappers to tsconfig.json and jsconfig.json',
+		'preserves conditions inherited from the generated SvelteKit config in jsconfig.json',
 		withTempProject(
 			{
 				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } }),
+				'node_modules/$app/tsconfig.json': JSON.stringify({
+					compilerOptions: { customConditions: ['svelte', 'browser'] }
+				}),
 				'jsconfig.json': JSON.stringify(
 					{
 						extends: '$app/tsconfig',
@@ -1619,7 +1626,10 @@ export default config;`
 				expect([...modified]).toEqual(['jsconfig.json']);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'jsconfig.json'), 'utf8'))).toEqual({
 					extends: '$app/tsconfig',
-					compilerOptions: { checkJs: true },
+					compilerOptions: {
+						checkJs: true,
+						customConditions: ['svelte', 'browser', 'svelte-strict']
+					},
 					contentMappers: [
 						{
 							package: '@sveltejs/ts-content-mapper',
@@ -1631,22 +1641,52 @@ export default config;`
 		)
 	);
 
+	test.each([
+		{ tsconfig: './base.json' },
+		{ exports: { '.': { types: './base.json', default: './runtime.json' } } }
+	])('uses the config entry point of a shared package: %j', async (manifest) => {
+		await withTempProject(
+			{
+				'package.json': '{}',
+				'tsconfig.json': JSON.stringify({ extends: '@org/shared' }),
+				'node_modules/@org/shared/package.json': JSON.stringify(manifest),
+				'node_modules/@org/shared/base.json': JSON.stringify({
+					compilerOptions: { customConditions: ['development'] }
+				}),
+				'node_modules/@org/shared/runtime.json': '{}'
+			},
+			async (cwd) => {
+				await runTasks(cwd, [tsconfigTask]);
+				const config = JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'));
+				expect(config.compilerOptions.customConditions).toEqual(['development', 'svelte-strict']);
+			}
+		)();
+	});
+
 	test(
-		'skips when @sveltejs/ts-content-mapper is already configured directly or via local extends',
+		'adds the condition locally when the mapper and conditions are inherited from different bases',
 		withTempProject(
 			{
 				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } }),
 				'tsconfig.base.json': JSON.stringify({
+					compilerOptions: { customConditions: ['overridden'] },
 					contentMappers: [{ package: '@sveltejs/ts-content-mapper' }]
 				}),
+				'shared.json':
+					'\uFEFF' + JSON.stringify({ compilerOptions: { customConditions: ['development'] } }),
 				'tsconfig.json': JSON.stringify({
-					extends: './tsconfig.base.json',
+					extends: ['./tsconfig.base.json', '.\\shared'],
 					compilerOptions: { strict: true }
 				})
 			},
 			async (cwd) => {
 				const modified = await runTasks(cwd, [tsconfigTask]);
-				expect([...modified]).toEqual([]);
+				expect([...modified]).toEqual(['tsconfig.json']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
+					extends: ['./tsconfig.base.json', '.\\shared'],
+					compilerOptions: { strict: true, customConditions: ['development', 'svelte-strict'] }
+				});
+				expect(await runTasks(cwd, [tsconfigTask])).toEqual(new Set());
 			}
 		)
 	);
@@ -1658,7 +1698,7 @@ export default config;`
 				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } }),
 				'tsconfig.json': JSON.stringify(
 					{
-						compilerOptions: { strict: true },
+						compilerOptions: { strict: true, customConditions: ['browser', 'svelte-strict'] },
 						contentMappers: [{ package: 'other-content-mapper' }]
 					},
 					null,
@@ -1668,7 +1708,7 @@ export default config;`
 			async (cwd) => {
 				await runTasks(cwd, [tsconfigTask]);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'))).toEqual({
-					compilerOptions: { strict: true },
+					compilerOptions: { strict: true, customConditions: ['browser', 'svelte-strict'] },
 					contentMappers: [
 						{ package: 'other-content-mapper' },
 						{ package: '@sveltejs/ts-content-mapper', include: ['src/**/*'] }
@@ -1686,7 +1726,11 @@ export default config;`
 				'tsconfig.json': JSON.stringify(
 					{
 						files: [],
-						references: [{ path: './tsconfig.app.json' }, { path: './tsconfig.node.json' }]
+						references: [
+							{ path: './tsconfig.app.json' },
+							{ path: './tsconfig.app' },
+							{ path: './tsconfig.node.json' }
+						]
 					},
 					null,
 					'\t'
@@ -1712,7 +1756,7 @@ export default config;`
 				const modified = await runTasks(cwd, [tsconfigTask]);
 				expect([...modified]).toEqual(['tsconfig.app.json']);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.app.json'), 'utf8'))).toEqual({
-					compilerOptions: { strict: true },
+					compilerOptions: { strict: true, customConditions: ['svelte-strict'] },
 					include: ['src/**/*.ts', 'src/**/*.svelte'],
 					contentMappers: [
 						{
@@ -1727,7 +1771,7 @@ export default config;`
 	);
 
 	test(
-		'skips solution-style setup when tsconfig.app.json already has contentMappers',
+		'respects a local reset when backfilling conditions in a referenced config',
 		withTempProject(
 			{
 				'package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } }),
@@ -1735,14 +1779,21 @@ export default config;`
 					files: [],
 					references: [{ path: './tsconfig.app.json' }]
 				}),
+				'base.json': JSON.stringify({ compilerOptions: { customConditions: ['svelte'] } }),
 				'tsconfig.app.json': JSON.stringify({
-					include: ['src/**/*.svelte'],
+					extends: './base.json',
+					compilerOptions: { customConditions: null },
 					contentMappers: [{ package: '@sveltejs/ts-content-mapper' }]
 				})
 			},
 			async (cwd) => {
 				const modified = await runTasks(cwd, [tsconfigTask]);
-				expect([...modified]).toEqual([]);
+				expect([...modified]).toEqual(['tsconfig.app.json']);
+				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.app.json'), 'utf8'))).toEqual({
+					extends: './base.json',
+					compilerOptions: { customConditions: ['svelte-strict'] },
+					contentMappers: [{ package: '@sveltejs/ts-content-mapper' }]
+				});
 			}
 		)
 	);
@@ -2045,7 +2096,11 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				expect(tasks.map((t) => t.id)).toEqual(['package-json', 'tsconfig', 'add-types']);
 
 				const firstRun = await runTasks(cwd, tasks);
-				expect([...firstRun].sort()).toEqual(['package.json', 'src/routes/+page.ts']);
+				expect([...firstRun].sort()).toEqual([
+					'package.json',
+					'src/routes/+page.ts',
+					'tsconfig.json'
+				]);
 				expect(JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'))).toEqual({
 					devDependencies: {
 						'@sveltejs/kit': '^3.5.0',
