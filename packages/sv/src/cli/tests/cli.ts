@@ -492,6 +492,10 @@ catalog:
 						check: 'npm exec svelte-check && npm exec -- svelte-check',
 						custom: 'npm exec svelte-check -- --tsconfig custom.json',
 						quiet: 'npm exec svelte-check --silent -- --watch && npm exec svelte-check -y',
+						prefixed:
+							'npm exec --silent -- svelte-check --tsconfig ./tsconfig.json && npm exec -y svelte-check',
+						ci: 'npm exec svelte-check --loglevel=error --yes=false',
+						workspace: 'npm exec --silent --workspace=other -- svelte-check',
 						other: 'npm exec svelte-check --workspace=other -- --tsconfig ./tsconfig.json',
 						svelte: 'svelte-check --no-tsconfig'
 					}
@@ -511,6 +515,11 @@ catalog:
 			expect(pkg.scripts.quiet).toBe(
 				'npm exec --silent -- svelte-check --tsgo --watch && npm exec -y -- svelte-check --tsgo'
 			);
+			expect(pkg.scripts.prefixed).toBe(
+				'npm exec --silent -- svelte-check --tsgo --tsconfig ./tsconfig.json && npm exec -y -- svelte-check --tsgo'
+			);
+			expect(pkg.scripts.ci).toBe('npm exec --loglevel=error --yes=false -- svelte-check --tsgo');
+			expect(pkg.scripts.workspace).toBe('npm exec --silent --workspace=other -- svelte-check');
 			expect(pkg.scripts.other).toBe(
 				'npm exec svelte-check --workspace=other -- --tsconfig ./tsconfig.json'
 			);

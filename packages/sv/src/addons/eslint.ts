@@ -264,23 +264,28 @@ export default defineAddon({
 
 function addTsgoFlag(command: string): string {
 	const flag = command.includes('--tsgo') || command.includes('--no-tsconfig') ? '' : ' --tsgo';
-	const npm = /^(\s*(?:\w+=\S+\s+)*)npm exec\s+svelte-check(?=\s|$)/.exec(command);
+	const npm = /^\s*(?:\w+=\S+\s+)*npm exec(?=\s)/.exec(command);
 	if (npm) {
-		// Keep npm's own options before `--` and forward only the checker flags.
-		const args = command.slice(npm[0].length);
+		// npm accepts switches on either side of the executable up to `--`.
+		const switches =
+			/^(?:\s+(?:-[ys]|--(?:yes|no|silent|offline|prefer-offline|no-install)(?:=(?:true|false))?|--loglevel(?:=|\s+)\w+)(?=\s|$))*/;
+		const prefix = npm[0] + switches.exec(command.slice(npm[0].length))![0];
+		const binary = /^(\s+--)?\s+svelte-check(?=\s|$)/.exec(command.slice(prefix.length));
+		if (!binary) return command;
+		const args = command.slice(prefix.length + binary[0].length);
+		if (binary[1]) return `${prefix}${binary[0]}${flag}${args}`;
+
+		// Move the separator before the binary, keeping npm's own options in front.
 		const separator = /\s+--(?=\s|$)/.exec(args);
 		// npm workspace selectors run in other packages that may not use these aliases.
 		if (/\s(?:--workspaces?|-ws?)(?=[=\s]|$)/.test(args.slice(0, separator?.index))) return command;
-		// Without an explicit separator, preserve common npm switches before the checker flags.
-		const options = separator
-			? args.slice(0, separator.index)
-			: /^(?:\s+(?:-[ys]|--(?:yes|no|silent|offline|prefer-offline))(?=\s|$))*/.exec(args)![0];
+		const options = separator ? args.slice(0, separator.index) : switches.exec(args)![0];
 		const forwarded = args.slice(options.length + (separator?.[0].length ?? 0));
-		return `${npm[1]}npm exec${options} -- svelte-check${flag}${forwarded}`;
+		return `${prefix}${options} -- svelte-check${flag}${forwarded}`;
 	}
 	// Match direct calls and package manager wrappers, not arguments like `echo svelte-check`.
 	return command.replace(
-		/^\s*(?:\w+=\S+\s+)*(?:(?:p?npm exec|pnpm|npx|yarn|bunx)\s+(?:--\s+)?)?svelte-check(?=\s|$)/,
+		/^\s*(?:\w+=\S+\s+)*(?:(?:pnpm exec|pnpm|npx|yarn|bunx)\s+(?:--\s+)?)?svelte-check(?=\s|$)/,
 		`$&${flag}`
 	);
 }
