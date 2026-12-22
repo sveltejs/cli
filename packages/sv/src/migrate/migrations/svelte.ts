@@ -53,10 +53,19 @@ export async function getSvelteVersion({ cwd, pkg, dependencyVersion }: Migratio
 
 /** Check the full peer range independently of the version used for development. */
 function sveltePeerRange(pkg: PackageJSON, cwd: string, packageManager: AgentName) {
-	const peer = pkg.peerDependencies?.svelte;
-	if (!peer?.startsWith('catalog:')) return peer;
+	return resolveRange(cwd, packageManager, 'svelte', pkg.peerDependencies?.svelte);
+}
+
+/** Unlike dependencyVersion, keep the full range and any workspace: prefix. */
+export function resolveRange(
+	cwd: string,
+	packageManager: AgentName,
+	name: string,
+	range: string | undefined
+) {
+	if (!range?.startsWith('catalog:')) return range;
 	const root = findWorkspaceRoot(cwd, packageManager);
-	return readCatalog(cwd, root, packageManager).get('svelte', peer).range;
+	return readCatalog(cwd, root, packageManager).get(name, range).range;
 }
 
 function isSvelteBelow(range: string, minimum: string) {

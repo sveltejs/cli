@@ -1,5 +1,11 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { compile } from 'svelte/compiler';
 import { expect, test } from 'vitest';
+import { prepareSvApi } from '../../../core/engine.ts';
+import { createWorkspace } from '../../../core/workspace.ts';
+import useDirectives from './tasks/use.ts';
 import { migrateUseDirectives } from './tasks/use/migrate.ts';
 
 test.each([
@@ -113,3 +119,81 @@ test('migrates stable actions alongside a flagged directive without repeating th
 	expect(code).toContain('<div use:action {@attach fromAction(focus)}></div>');
 	if (code) expect(migrateUseDirectives(code).code).toBe(false);
 });
+
+test.each([
+	["<script>import { enhance } from '$app/forms';</script>", 'use:enhance', 'enhance()'],
+	[
+		"<script>import { enhance as submit } from '$app/forms'; export let callback;</script>",
+		'use:submit={callback}',
+		'submit(callback)'
+	],
+	[
+		"<script module>import * as forms from '$app/forms';</script>",
+		'use:forms.enhance={a, b}',
+		'forms.enhance((a, b))'
+	]
+])('uses Kit’s attachment without importing an adapter: %s', (script, directive, call) => {
+	const source = `${script}\n<form method="POST" ${directive}></form>`;
+	const { code } = migrateUseDirectives(source);
+	expect(code).toBe(source.replace(directive, `{@attach ${call}}`));
+	if (code) {
+		compile(code, {});
+		expect(migrateUseDirectives(code).code).toBe(false);
+	}
+});
+
+test.each([
+	'<script>function enhance() {}</script>',
+	"<script>import { enhance } from './actions';</script>",
+	"<script module>import { enhance } from '$app/forms';</script><script>function enhance() {}</script>",
+	'<script lang="ts">import type { enhance } from \'$app/forms\';</script>'
+])('does not assume an action called enhance comes from Kit: %s', (script) => {
+	const { code } = migrateUseDirectives(`${script}<form use:enhance></form>`, () => {
+		throw new Error('Should not check Kit for unrelated actions');
+	});
+	expect(code).toContain('{@attach fromAction(enhance)}');
+});
+
+test('does not rewrite a shadowed Kit import', () => {
+	const source =
+		"<script>import { enhance } from '$app/forms';</script>{#each actions as enhance}<form use:enhance></form>{/each}";
+	const { code } = migrateUseDirectives(source);
+	expect(code).toContain('@migration-task');
+	expect(code).toContain('<form use:enhance>');
+});
+
+test.for([
+	{ version: '^2.0.0', call: 'fromAction(enhance)' },
+	{ version: 'workspace:^3.5.0', call: 'fromAction(enhance)' },
+	{ version: 'catalog:', call: 'fromAction(enhance)' },
+	{ version: '^3.8.0', peer: '^2.0.0 || ^3.0.0', call: 'fromAction(enhance)' },
+	{ version: '^3.8.0', call: 'enhance()' }
+])(
+	'keeps the Kit dependency when using %o',
+	async ({ version, peer, call }, { onTestFinished }) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-use-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		const devDependencies = { svelte: '^5.60.0', '@sveltejs/kit': version };
+		const peerDependencies = peer && { '@sveltejs/kit': peer };
+		fs.writeFileSync(
+			path.join(cwd, 'package.json'),
+			JSON.stringify({ devDependencies, peerDependencies })
+		);
+		if (version === 'catalog:') {
+			fs.writeFileSync(
+				path.join(cwd, 'pnpm-workspace.yaml'),
+				"catalog:\n  '@sveltejs/kit': workspace:^3.5.0\n"
+			);
+		}
+		const file = path.join(cwd, 'Form.svelte');
+		fs.writeFileSync(
+			file,
+			"<script>import { enhance } from '$app/forms';</script><form use:enhance></form>"
+		);
+		const workspace = await createWorkspace({ cwd, packageManager: 'pnpm' });
+		const { sv, finalize } = prepareSvApi(workspace, { deferWrites: useDirectives.deferWrites });
+		await useDirectives.run({ ...workspace, sv });
+		expect((await finalize()).modifiedFiles).toEqual(new Set(['Form.svelte']));
+		expect(fs.readFileSync(file, 'utf8')).toContain(`{@attach ${call}}`);
+	}
+);

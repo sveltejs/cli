@@ -8,13 +8,13 @@
 </script>
 
 <!-- use:enhance -->
-<form method="POST" {@attach fromAction(enhance)}></form>
-<form method="POST" {@attach fromAction(enhance, () => callback)}>
+<form method="POST" {@attach enhance()}></form>
+<form method="POST" {@attach enhance(callback)}>
 	<input {@attach fromAction(focus)} {@attach fromAction(tooltip, () => ({ label: label as string }))} />
 </form>
 <form
 	method="POST"
-	{@attach fromAction(enhance, () => (({ cancel }) => {
+	{@attach enhance(({ cancel }) => {
 		if (!label) cancel();
-	}))}
+	})}
 ></form>

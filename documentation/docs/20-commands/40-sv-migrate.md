@@ -74,19 +74,23 @@ Declaration tags require Svelte 5.56, so the migration updates `svelte` in your 
 
 ### `use`
 
-Converts [`use:` directives](../svelte/use) to [attachments](../svelte/@attach) in legacy and runes mode. The migration imports [`fromAction`](../svelte/svelte-attachments#fromAction) from `svelte/attachments` so you can keep using existing actions, including SvelteKit's `enhance`, without rewriting their implementations.
+Converts [`use:` directives](../svelte/use) to [attachments](../svelte/@attach) in legacy and runes mode. For SvelteKit’s `enhance` imported from `$app/forms`, the migration uses the [attachment syntax](../kit/form-actions#Progressive-enhancement-enhance) directly. For other actions it imports [`fromAction`](../svelte/svelte-attachments#fromAction) from `svelte/attachments` so you can keep using them without rewriting their implementations.
 
 ```svelte
 <!-- before -->
-<input use:focus />
+<input use:tooltip={label} />
+<form method="POST" use:enhance></form>
 <form method="POST" use:enhance={callback}></form>
 
 <!-- after -->
-<input {@attach fromAction(focus)} />
-<form method="POST" {@attach fromAction(enhance, () => callback)}></form>
+<input {@attach fromAction(tooltip, () => label)} />
+<form method="POST" {@attach enhance()}></form>
+<form method="POST" {@attach enhance(callback)}></form>
 ```
 
-The getter lets the action receive updated parameters through its `update` method. In components with legacy syntax such as `export let`, the migration wraps the call in `node => fromAction(...)(node)` so that changing the parameter doesn't remount the action. Review actions that rely on mutations inside an object parameter, since `fromAction` doesn't track those deeply.
+The `enhance` attachment requires SvelteKit 3.7. The migration raises the minimum version of a local SvelteKit 3 dependency when converting `enhance`. It falls back to `fromAction` if you use SvelteKit 2, your workspace or peer dependencies allow older versions, or the version is unknown.
+
+The getter passed to `fromAction` lets the action receive updated parameters through its `update` method. In components with legacy syntax such as `export let`, the migration wraps the call in `node => fromAction(...)(node)` so that changing the parameter doesn't remount the action. Review actions that rely on mutations inside an object parameter, since `fromAction` doesn't track those deeply.
 
 The migration leaves an `@migration-task` comment for actions that may change or be undefined, such as props, template bindings and optional chains. Unlike `use:`, attachments react to changes to the action itself. Check that any actions you migrate are stable functions.
 

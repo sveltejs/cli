@@ -2,6 +2,7 @@
 	"name": "use-test",
 	"private": true,
 	"devDependencies": {
+		"@sveltejs/kit": "^3.7.0",
 		"svelte": "^5.32.0"
 	}
 }

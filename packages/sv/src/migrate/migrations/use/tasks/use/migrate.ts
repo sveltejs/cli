@@ -6,7 +6,10 @@ type Edit = { start: number; end: number; text: string };
 const attachments = 'svelte/attachments';
 const identifier = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u;
 
-export function migrateUseDirectives(source: string): { code: string | false; migrated: boolean } {
+export function migrateUseDirectives(
+	source: string,
+	canUseEnhance = () => true
+): { code: string | false; migrated: boolean } {
 	// The compiler strips the BOM before calculating offsets.
 	const content = source.replace(/^\uFEFF/, '');
 	const { ast } = parse.svelte(content);
@@ -70,7 +73,27 @@ export function migrateUseDirectives(source: string): { code: string | false; mi
 	if (!directives.length) return { code: false, migrated: false };
 
 	for (const name of dynamic) used.add(name);
-	const { helper, edit } = fromActionImport(content, ast, used, dynamic);
+	const scripts = [ast.instance, ast.module].flatMap((s) => (s ? [s.content] : []));
+	const instance = js.scope.topLevelBindings(ast.instance ? [ast.instance.content] : []);
+	function visible(binding: js.imports.ImportBinding) {
+		return (
+			!binding.isType &&
+			!dynamic.has(binding.local) &&
+			!(ast.module?.content.body.includes(binding.declaration) && instance.has(binding.local))
+		);
+	}
+
+	// Only Kit's enhance is an attachment factory, not arbitrary actions with the same name.
+	const enhance = new Set<string>();
+	for (const script of scripts) {
+		for (const binding of js.imports.bindings(script, { from: '$app/forms' })) {
+			if (!visible(binding)) continue;
+			if (binding.imported === 'enhance') enhance.add(binding.local);
+			if (binding.kind === 'namespace') enhance.add(`${binding.local}.enhance`);
+		}
+	}
+	let adapter: { helper: string; edit?: Edit } | undefined;
+
 	// In legacy mode Svelte can track even the references inside the getter of a
 	// top-level call. Defer that call to mount if the component has potentially
 	// reactive bindings or stores, including when a config forces runes: false.
@@ -97,16 +120,24 @@ export function migrateUseDirectives(source: string): { code: string | false; mi
 			});
 			continue;
 		}
-		// Passing a method by itself would lose its receiver.
-		const action = parts.length === 1 ? name : `${name}.bind(${parts.slice(0, -1).join('.')})`;
-		const argument = node.expression ? `, () => ${parameter(content, node)}` : '';
-		const call = `${helper}(${action}${argument})`;
-		const attachment = legacy && argument ? `${target} => ${call}(${target})` : call;
+		const value = node.expression ? parameter(content, node) : '';
+		let attachment: string;
+		if (enhance.has(name) && canUseEnhance()) {
+			const argument = node.expression?.type === 'SequenceExpression' ? `(${value})` : value;
+			attachment = `${name}(${argument})`;
+		} else {
+			adapter ??= fromActionImport(content, ast, scripts, used, visible);
+			// Passing a method by itself would lose its receiver.
+			const action = parts.length === 1 ? name : `${name}.bind(${parts.slice(0, -1).join('.')})`;
+			const argument = node.expression?.type === 'Identifier' ? value : `(${value})`;
+			const call = `${adapter.helper}(${action}${value ? `, () => ${argument}` : ''})`;
+			attachment = legacy && value ? `${target} => ${call}(${target})` : call;
+		}
 		const space = /[\s>]/.test(content[end]) || content.startsWith('/>', end) ? '' : ' ';
 		edits.push({ start, end, text: `{@attach ${attachment}}${space}` });
 		migrated = true;
 	}
-	if (migrated && edit) edits.push(edit);
+	if (adapter?.edit) edits.push(adapter.edit);
 
 	let code = source.slice(0, source.length - content.length);
 	let offset = 0;
@@ -175,16 +206,13 @@ function needsReview(init: AstTypes.Expression | null | undefined) {
 function fromActionImport(
 	content: string,
 	ast: SvelteAst.Root,
+	scripts: AstTypes.Program[],
 	used: Set<string>,
-	dynamic: Set<string>
+	visible: (binding: js.imports.ImportBinding) => boolean
 ): { helper: string; edit?: Edit } {
-	const scripts = [ast.instance, ast.module].flatMap((s) => (s ? [s.content] : []));
 	const bindings = scripts.flatMap((script) => js.imports.bindings(script, { from: attachments }));
-	const instance = js.scope.topLevelBindings(ast.instance ? [ast.instance.content] : []);
 	for (const binding of bindings) {
-		if (binding.isType || dynamic.has(binding.local)) continue;
-		if (ast.module?.content.body.includes(binding.declaration) && instance.has(binding.local))
-			continue;
+		if (!visible(binding)) continue;
 		if (binding.imported === 'fromAction') return { helper: binding.local };
 		if (binding.kind === 'namespace') return { helper: `${binding.local}.fromAction` };
 	}
@@ -224,5 +252,5 @@ function parameter(content: string, node: SvelteAst.UseDirective) {
 	const source = content.slice(node.start, node.end);
 	let value = source.slice(source.indexOf('{') + 1, source.lastIndexOf('}'));
 	if (!value.includes('//')) value = value.trim();
-	return node.expression?.type === 'Identifier' ? value : `(${value})`;
+	return value;
 }
