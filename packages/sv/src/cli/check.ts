@@ -1,6 +1,6 @@
 import path from 'node:path';
 import process from 'node:process';
-import { color, resolveCommand, resolveCommandArray } from '@sveltejs/sv-utils';
+import { color, loadPackageJson, resolveCommand, resolveCommandArray } from '@sveltejs/sv-utils';
 import { Command } from 'commander';
 import * as find from 'empathic/find';
 import { execSync } from 'tinyexec';
@@ -42,6 +42,18 @@ async function runCheck(cwd: string, args: string[]) {
 	if (args.includes('--help')) {
 		console.log(`All svelte-check [options] are available in sv check [options]`);
 		console.log('Find here all options for both tools');
+	}
+
+	// The ESLint add-on aliases TS 7 so typescript-eslint can use the TS 6 API.
+	const manifest = find.up('package.json', { cwd: resolvedCwd });
+	const deps = manifest && loadPackageJson(path.dirname(manifest)).data.devDependencies;
+	if (
+		deps &&
+		deps.typescript?.startsWith('npm:@typescript/typescript6@') &&
+		deps['@typescript/native']?.startsWith('npm:typescript@') &&
+		!args.some((arg) => arg.startsWith('--tsgo'))
+	) {
+		args = ['--tsgo', ...args];
 	}
 
 	// avoids printing the stack trace for `sv` when `svelte-check` exits with an error code

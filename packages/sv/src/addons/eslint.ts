@@ -1,5 +1,11 @@
 import { log } from '@clack/prompts';
-import { type AstTypes, svelteConfig, transforms } from '@sveltejs/sv-utils';
+import {
+	type AstTypes,
+	isRangeWithin,
+	type Package,
+	svelteConfig,
+	transforms
+} from '@sveltejs/sv-utils';
 import { defineAddon } from '../core/config.ts';
 import {
 	addEslintConfigPrettier,
@@ -61,8 +67,37 @@ export default defineAddon({
 
 		sv.file(
 			file.package,
-			transforms.json(({ data, json }) => {
+			transforms.json<Package>(({ data, json }) => {
 				json.packageScriptsUpsert(data, 'lint', 'eslint .');
+
+				// Until typescript-eslint supports TS 7, give it the TS 6 API while keeping
+				// `tsc` and `svelte-check` on the native compiler (typescript-eslint#10940).
+				const deps = data.devDependencies;
+				if (
+					!typescript ||
+					!deps?.typescript ||
+					!isRangeWithin(deps.typescript, '^7.0.0') ||
+					deps['@typescript/native'] ||
+					data.dependencies?.['@typescript/native']
+				) {
+					return;
+				}
+
+				const ts6 = 'npm:@typescript/typescript6@^6.0.2';
+				sv.devDependency('@typescript/native', `npm:typescript@${deps.typescript}`);
+				sv.devDependency('typescript', ts6);
+
+				const scripts = data.scripts ?? {};
+				for (const [name, script] of Object.entries(scripts)) {
+					scripts[name] = script.replace(/[^;&|]+/g, (command) => {
+						if (command.includes('--tsgo')) return command;
+						// Match direct calls and package manager wrappers, not arguments like `echo svelte-check`.
+						return command.replace(
+							/^\s*(?:\w+=\S+\s+)*(?:(?:p?npm exec|pnpm|npx|yarn|bunx)\s+(?:--\s+)?)?svelte-check(?=\s|$)/,
+							'$& --tsgo'
+						);
+					});
+				}
 			})
 		);
 
