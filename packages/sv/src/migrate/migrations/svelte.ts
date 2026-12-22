@@ -13,16 +13,20 @@ import { readCatalog } from '../../core/catalogs.ts';
 import type { PackageJSON } from '../../core/common.ts';
 import { detectPackageManager } from '../../core/package-manager.ts';
 import { findWorkspaceRoot } from '../../core/workspace.ts';
-import { defineMigration, type Task, type TaskRunOptions } from '../index.ts';
+import {
+	defineMigration,
+	type MigrationSetupOptions,
+	type Task,
+	type TaskRunOptions
+} from '../index.ts';
 
 /** A single-task migration for syntax introduced in Svelte 5. */
 export function defineSvelteMigration(task: Task) {
 	return defineMigration({
 		id: task.id,
 		description: task.description,
-		setup: async ({ cwd, pkg, dependencyVersion, requires }) => {
-			const svelteVersion =
-				dependencyVersion('svelte') ?? sveltePeerRange(pkg, cwd, await detectPackageManager(cwd));
+		setup: async (options) => {
+			const svelteVersion = await getSvelteVersion(options);
 
 			if (!svelteVersion)
 				throw new Error(
@@ -31,13 +35,17 @@ export function defineSvelteMigration(task: Task) {
 				);
 
 			if (isSvelteBelow(svelteVersion, '5')) {
-				requires('svelte-5');
+				options.requires('svelte-5');
 			}
 		},
 		collect: ({ tasks }) => {
 			tasks.add(task, { prerequisite: true });
 		}
 	});
+}
+
+export async function getSvelteVersion({ cwd, pkg, dependencyVersion }: MigrationSetupOptions) {
+	return dependencyVersion('svelte') ?? sveltePeerRange(pkg, cwd, await detectPackageManager(cwd));
 }
 
 /** Check the full peer range independently of the version used for development. */
