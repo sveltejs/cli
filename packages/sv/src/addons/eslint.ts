@@ -8,7 +8,7 @@ import {
 } from '@sveltejs/sv-utils';
 import { readCatalog } from '../core/catalogs.ts';
 import { defineAddon } from '../core/config.ts';
-import { findWorkspaceRoot } from '../core/workspace.ts';
+import { findWorkspaceRoot, readWorkspaceDependencies } from '../core/workspace.ts';
 import {
 	addEslintConfigPrettier,
 	addToTypeConfigInclude,
@@ -74,43 +74,43 @@ export default defineAddon({
 
 				// Until typescript-eslint supports TS 7, give it the TS 6 API while keeping
 				// `tsc` and `svelte-check` on the native compiler (typescript-eslint#10940).
-				const deps = data.dependencies?.typescript ? data.dependencies : data.devDependencies;
 				if (
 					!typescript ||
-					!deps?.typescript ||
 					data.devDependencies?.['@typescript/native'] ||
 					data.dependencies?.['@typescript/native']
 				) {
 					return;
 				}
 
-				let range = deps.typescript;
+				const root = findWorkspaceRoot(cwd, packageManager);
+				let range = readWorkspaceDependencies(cwd, root).typescript;
+				if (!range) return;
 				if (range.startsWith('catalog:')) {
-					const root = findWorkspaceRoot(cwd, packageManager);
 					range = readCatalog(cwd, root, packageManager).get('typescript', range).range;
 				}
 				if (!isRangeWithin(range, '^7.0.0')) return;
 
-				// Replace the reference locally, never downgrade a shared TypeScript catalog.
+				if (packageManager === 'npm' && root !== cwd) {
+					const rootRange = readWorkspaceDependencies(root, root).typescript;
+					if (rootRange && isRangeWithin(rootRange, '^7.0.0')) {
+						log.warn(
+							'npm may hoist ESLint helpers to the workspace root where they load TypeScript 7. ' +
+								'If lint fails in ts-api-utils, run npm install --install-strategy=nested at the workspace root with a fresh lockfile and node_modules.'
+						);
+					}
+				}
+
+				// Keep inherited and catalog dependencies local to this package.
+				const deps = data.dependencies?.typescript
+					? data.dependencies
+					: (data.devDependencies ??= {});
 				deps.typescript = 'npm:@typescript/typescript6@^6.0.2';
 				const add = deps === data.dependencies ? sv.dependency : sv.devDependency;
 				add('@typescript/native', `npm:typescript@${range}`);
 
 				const scripts = data.scripts ?? {};
 				for (const [name, script] of Object.entries(scripts)) {
-					scripts[name] = script.replace(/[^;&|]+/g, (command) => {
-						// Move npm's separator before the binary so npm forwards all svelte-check flags.
-						command = command.replace(
-							/^(\s*(?:\w+=\S+\s+)*)npm exec\s+svelte-check(?:\s+--)?(?=\s|$)/,
-							'$1npm exec -- svelte-check'
-						);
-						if (command.includes('--tsgo') || command.includes('--no-tsconfig')) return command;
-						// Match direct calls and package manager wrappers, not arguments like `echo svelte-check`.
-						return command.replace(
-							/^\s*(?:\w+=\S+\s+)*(?:(?:p?npm exec|pnpm|npx|yarn|bunx)\s+(?:--\s+)?)?svelte-check(?=\s|$)/,
-							'$& --tsgo'
-						);
-					});
+					scripts[name] = script.replace(/[^;&|]+/g, addTsgoFlag);
 				}
 			})
 		);
@@ -261,3 +261,26 @@ export default defineAddon({
 		}
 	}
 });
+
+function addTsgoFlag(command: string): string {
+	const flag = command.includes('--tsgo') || command.includes('--no-tsconfig') ? '' : ' --tsgo';
+	const npm = /^(\s*(?:\w+=\S+\s+)*)npm exec\s+svelte-check(?=\s|$)/.exec(command);
+	if (npm) {
+		// Keep npm's own options before `--` and forward only the checker flags.
+		const args = command.slice(npm[0].length);
+		const separator = /\s+--(?=\s|$)/.exec(args);
+		// npm workspace selectors run in other packages that may not use these aliases.
+		if (/\s(?:--workspaces?|-ws?)(?=[=\s]|$)/.test(args.slice(0, separator?.index))) return command;
+		// Without an explicit separator, preserve common npm switches before the checker flags.
+		const options = separator
+			? args.slice(0, separator.index)
+			: /^(?:\s+(?:-[ys]|--(?:yes|no|silent|offline|prefer-offline))(?=\s|$))*/.exec(args)![0];
+		const forwarded = args.slice(options.length + (separator?.[0].length ?? 0));
+		return `${npm[1]}npm exec${options} -- svelte-check${flag}${forwarded}`;
+	}
+	// Match direct calls and package manager wrappers, not arguments like `echo svelte-check`.
+	return command.replace(
+		/^\s*(?:\w+=\S+\s+)*(?:(?:p?npm exec|pnpm|npx|yarn|bunx)\s+(?:--\s+)?)?svelte-check(?=\s|$)/,
+		`$&${flag}`
+	);
+}

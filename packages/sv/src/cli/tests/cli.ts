@@ -491,6 +491,8 @@ catalog:
 					scripts: {
 						check: 'npm exec svelte-check && npm exec -- svelte-check',
 						custom: 'npm exec svelte-check -- --tsconfig custom.json',
+						quiet: 'npm exec svelte-check --silent -- --watch && npm exec svelte-check -y',
+						other: 'npm exec svelte-check --workspace=other -- --tsconfig ./tsconfig.json',
 						svelte: 'svelte-check --no-tsconfig'
 					}
 				})
@@ -506,6 +508,12 @@ catalog:
 				'npm exec -- svelte-check --tsgo && npm exec -- svelte-check --tsgo'
 			);
 			expect(pkg.scripts.custom).toBe('npm exec -- svelte-check --tsgo --tsconfig custom.json');
+			expect(pkg.scripts.quiet).toBe(
+				'npm exec --silent -- svelte-check --tsgo --watch && npm exec -y -- svelte-check --tsgo'
+			);
+			expect(pkg.scripts.other).toBe(
+				'npm exec svelte-check --workspace=other -- --tsconfig ./tsconfig.json'
+			);
 			expect(pkg.scripts.svelte).toBe('svelte-check --no-tsconfig');
 
 			expect(shouldUseTsgo(root, ['--workspace', 'app'])).toBe(true);
@@ -518,6 +526,40 @@ catalog:
 			expect(shouldUseTsgo(root, ['--workspace', 'app'])).toBe(true);
 			fs.writeFileSync(manifest, '{"devDependencies":{"typescript":"^6.0.0"}}');
 			expect(shouldUseTsgo(root, ['--workspace', 'app'])).toBe(false);
+		}
+	);
+
+	it.for(['pnpm', 'npm'])(
+		'keeps ESLint compiler aliases local with TypeScript 7 at the %s workspace root',
+		async (manager, { onTestFinished }) => {
+			const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-eslint-'));
+			onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+			const cwd = path.join(root, 'app');
+			fs.mkdirSync(cwd);
+			const npm = manager === 'npm';
+			const manifest = path.join(root, 'package.json');
+			const pkg = JSON.stringify({
+				workspaces: npm ? ['app'] : undefined,
+				devDependencies: { typescript: '~7.1.2' }
+			});
+			fs.writeFileSync(manifest, pkg);
+			if (!npm) fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages: [app]\n');
+			fs.writeFileSync(path.join(cwd, 'tsconfig.json'), '{}');
+			const child = path.join(cwd, 'package.json');
+			fs.writeFileSync(child, npm ? '{"devDependencies":{"typescript":"^7.1.2"}}' : '{}');
+
+			const result = await runClosedStdin(
+				['add', 'eslint', '--package-manager', manager, '--no-git-check', '--no-install'],
+				cwd
+			);
+			expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+			expect(fs.readFileSync(manifest, 'utf8')).toBe(pkg);
+			const deps = JSON.parse(fs.readFileSync(child, 'utf8')).devDependencies;
+			expect(deps.typescript).toBe('npm:@typescript/typescript6@^6.0.2');
+			expect(deps['@typescript/native']).toBe(
+				npm ? 'npm:typescript@^7.1.2' : 'npm:typescript@~7.1.2'
+			);
+			expect(result.stdout.includes('--install-strategy=nested')).toBe(npm);
 		}
 	);
 
