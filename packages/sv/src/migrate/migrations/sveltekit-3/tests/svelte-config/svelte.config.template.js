@@ -16,6 +16,7 @@ const config = {
 	kit: {
 		experimental: {
 			remoteFunctions: true, // still experimental
+			explicitEnvironmentVariables: true,
 			handleRenderingErrors: true,
 			tracing: {
 				server: true,

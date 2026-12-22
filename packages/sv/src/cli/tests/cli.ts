@@ -359,6 +359,33 @@ describe('non-interactive stdin', stdinOptions, () => {
 			nodeOptions: { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
 		});
 
+	it('migrates Kit 2 experimental options and handleError inputs', async ({ onTestFinished }) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-kit-hooks-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		fs.mkdirSync(path.join(cwd, 'src'));
+		fs.writeFileSync(
+			path.join(cwd, 'package.json'),
+			'{"devDependencies":{"@sveltejs/kit":"^2.0.0"}}'
+		);
+		const config = path.join(cwd, 'vite.config.ts');
+		const hook = path.join(cwd, 'src/hooks.server.ts');
+		fs.writeFileSync(
+			config,
+			"import { sveltekit } from '@sveltejs/kit/vite'; export default { plugins: [sveltekit({ experimental: { explicitEnvironmentVariables: true } })] };"
+		);
+		fs.writeFileSync(
+			hook,
+			'export const handleError = ({ status, message }) => ({ status, message });'
+		);
+		const result = await runClosedStdin(
+			['migrate', 'sveltekit-3', '--no-git-check', '--confirm', '--no-install', '--tasks', 'all'],
+			cwd
+		);
+		expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+		expect.soft(fs.readFileSync(config, 'utf8')).not.toContain('experimental');
+		expect.soft(fs.readFileSync(hook, 'utf8')).toContain('kind');
+	});
+
 	it('upgrades inherited dependencies locally for a Kit app using only the Vite plugin', async ({
 		onTestFinished
 	}) => {

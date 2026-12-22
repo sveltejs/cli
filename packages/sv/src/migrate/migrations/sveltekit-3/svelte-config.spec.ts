@@ -6,11 +6,11 @@ import { describe, expect, test } from 'vitest';
 import type { SvApi } from '../../../core/config.ts';
 import svelteConfigTask from './tasks/svelte-config.ts';
 
-async function migrateSeparateConfigs(svelte: string, vite: string) {
+async function migrateConfigs(svelte: string | null, vite: string, extension = 'ts') {
 	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-svelte-config-'));
 	const sveltePath = path.join(cwd, 'svelte.config.ts');
-	const vitePath = path.join(cwd, 'vite.config.ts');
-	fs.writeFileSync(sveltePath, svelte);
+	const vitePath = path.join(cwd, `vite.config.${extension}`);
+	if (svelte !== null) fs.writeFileSync(sveltePath, svelte);
 	fs.writeFileSync(vitePath, vite);
 
 	const sv = {
@@ -47,7 +47,7 @@ async function migrateSeparateConfigs(svelte: string, vite: string) {
 
 describe('svelte-config: merge configs', () => {
 	test('renames a moved top-level binding that already exists in the vite config', async () => {
-		const result = await migrateSeparateConfigs(
+		const result = await migrateConfigs(
 			`const docs = { base: '/docs' };
 
 const config = { kit: { paths: docs } };
@@ -73,7 +73,7 @@ export default defineConfig({
 	});
 
 	test('transfers files.lib to Vite without creating package imports', async () => {
-		const result = await migrateSeparateConfigs(
+		const result = await migrateConfigs(
 			"export default { kit: { files: { lib: 'src/custom', assets: 'static' } } };",
 			`import { sveltekit } from '@sveltejs/kit/vite';
 export default { plugins: [sveltekit()] };`
@@ -109,7 +109,7 @@ export default { kit: { ...shared } };
 `
 		}
 	])('stops without changing files for a spread in $location', async ({ svelte }) => {
-		const result = await migrateSeparateConfigs(svelte, vite);
+		const result = await migrateConfigs(svelte, vite);
 
 		expect(String(result.error)).toContain(
 			"Cannot migrate 'svelte.config.ts': spread syntax (`...`) is not supported during migration."
@@ -123,18 +123,36 @@ describe('svelte-config: existing Vite config', () => {
 	test.each(['js', 'ts'])(
 		'leaves files.lib in vite.config.%s for the lib-alias task',
 		async (extension) => {
-			const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-svelte-config-'));
-			const configPath = path.join(cwd, `vite.config.${extension}`);
 			const content = `import { sveltekit } from '@sveltejs/kit/vite';
 export default { plugins: [sveltekit({ files: { lib: 'src/custom' } })] };`;
-			fs.writeFileSync(configPath, content);
-
-			try {
-				await svelteConfigTask.run({ cwd, sv: {} } as never);
-				expect(fs.readFileSync(configPath, 'utf8')).toBe(content);
-			} finally {
-				fs.rmSync(cwd, { recursive: true, force: true });
-			}
+			const result = await migrateConfigs(null, content, extension);
+			expect(result.error).toBeUndefined();
+			expect(result.viteConfig).toBe(content);
 		}
 	);
+
+	test('updates only the SvelteKit experimental options in place', async () => {
+		const result = await migrateConfigs(
+			null,
+			`import { sveltekit as kit } from '@sveltejs/kit/vite';
+export default {
+	experimental: { unrelated: true },
+	plugins: [kit({
+		compilerOptions: { experimental: { async: true } },
+		experimental: {
+			explicitEnvironmentVariables: true,
+			instrumentation: { server: true },
+			handleRenderingErrors: true,
+			tracing: { server: true },
+			forkPreloads: true
+		}
+	})]
+};`
+		);
+		expect(result.error).toBeUndefined();
+		expect(result.viteConfig).toContain('experimental: { unrelated: true }');
+		expect(result.viteConfig).toContain('experimental: { async: true }');
+		expect(result.viteConfig).toContain('experimental: { forkPreloads: true }');
+		expect(result.viteConfig).toContain('tracing: { server: true }');
+	});
 });
