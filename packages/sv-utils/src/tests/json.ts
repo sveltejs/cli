@@ -27,6 +27,19 @@ describe('JSON comments', () => {
 }`);
 	});
 
+	it('keeps additions out of trailing line comments in inline objects and arrays', () => {
+		const source =
+			'{"compilerOptions": {"customConditions": ["svelte" // condition\n] // options\n}}';
+		const data = parseJson(source);
+		data.compilerOptions.customConditions.push('svelte-strict');
+		data.compilerOptions.strict = true;
+
+		const output = serializeJson(source, data);
+		expect(output).toContain('// condition\n');
+		expect(output).toContain('// options\n');
+		expect(parseJson(output)).toEqual(data);
+	});
+
 	it('preserves comments when object properties are reordered', () => {
 		const source = `{
 	// first

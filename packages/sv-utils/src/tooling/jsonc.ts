@@ -150,7 +150,8 @@ class Patcher {
 		const last = existing.at(-1);
 		if (last) {
 			const nl = last.lead.lastIndexOf('\n');
-			if (nl === -1) return { lead: ' ', itemIndent: lineIndent(this.text, node.start) };
+			if (nl === -1 && !last.tail.includes('//'))
+				return { lead: ' ', itemIndent: lineIndent(this.text, node.start) };
 			const lastEntry =
 				node.type === 'object' ? node.properties.at(-1)!.start : node.items.at(-1)!.start;
 			const itemIndent = lineIndent(this.text, lastEntry);
@@ -231,7 +232,7 @@ function hasComment(raw: string): boolean {
 }
 
 function parseTree(text: string): { root: JsonNode } {
-	let pos = 0;
+	let pos = text.startsWith('\uFEFF') ? 1 : 0;
 
 	const expect = (ch: string) => {
 		pos = skipTrivia(text, pos);
