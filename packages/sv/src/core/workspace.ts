@@ -63,6 +63,21 @@ type CreateWorkspaceOptions = {
 	};
 };
 
+/** Merge declared dependency specs, preferring the package nearest to cwd. */
+export function readWorkspaceDependencies(
+	cwd: string,
+	root: string = findWorkspaceRoot(cwd)
+): Record<string, string> {
+	let dependencies: Record<string, string> = {};
+	for (const directory of walk.up(cwd, { last: root })) {
+		if (fs.existsSync(path.join(directory, filePaths.packageJson))) {
+			const { data } = loadPackageJson(directory);
+			dependencies = { ...data.devDependencies, ...data.dependencies, ...dependencies };
+		}
+	}
+	return dependencies;
+}
+
 export function findTypeConfig(cwd: string): Workspace['file']['typeConfig'] {
 	// Prefer jsconfig.json when both configs are present.
 	return find.any([filePaths.jsconfig, filePaths.tsconfig], {
@@ -84,23 +99,11 @@ export async function createWorkspace({
 	const viteConfig = fs.existsSync(viteConfigPath) ? filePaths.viteConfigTS : filePaths.viteConfig;
 
 	const manager = packageManager ?? (await detectPackageManager(cwd));
-	let dependencies: Record<string, string> = {};
-	let workspaceRoot: string | undefined;
-	if (override?.dependencies) {
-		dependencies = override.dependencies;
-	} else {
-		workspaceRoot = findWorkspaceRoot(resolvedCwd, manager);
-		for (const directory of walk.up(resolvedCwd, { last: workspaceRoot })) {
-			if (fs.existsSync(path.join(directory, filePaths.packageJson))) {
-				const { data: packageJson } = loadPackageJson(directory);
-				dependencies = {
-					...packageJson.devDependencies,
-					...packageJson.dependencies,
-					...dependencies
-				};
-			}
-		}
-	}
+	const workspaceRoot = override?.dependencies
+		? undefined
+		: findWorkspaceRoot(resolvedCwd, manager);
+	const dependencies =
+		override?.dependencies ?? readWorkspaceDependencies(resolvedCwd, workspaceRoot);
 
 	// Resolve on demand: an unrelated missing catalog entry must not prevent workspace setup.
 	let catalog: Catalog | undefined;

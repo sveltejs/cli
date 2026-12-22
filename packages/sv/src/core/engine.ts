@@ -14,6 +14,7 @@ import {
 	minimizeDiff
 } from '@sveltejs/sv-utils';
 import { exec } from 'tinyexec';
+import { ADDON_IDS } from '../addons/ids.ts';
 import { readCatalog, type Catalog, type ConfirmCatalogUpdates } from './catalogs.ts';
 import { sort_record, filePaths } from './common.ts';
 import {
@@ -397,6 +398,9 @@ async function runAddon({
 	}
 
 	const { sv, finalize } = prepareSvApi(workspace, {
+		// Keep ESLint's local TypeScript replacement and scripts together with the queued
+		// native dependency, even if another catalog update needs confirmation.
+		deferWrites: loaded.reference.source.kind === 'official' && addon.id === ADDON_IDS.eslint,
 		confirmCatalogUpdates,
 		executeOutputPrefix: multiple ? `${addon.id}: ` : ''
 	});

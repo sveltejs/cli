@@ -14,5 +14,11 @@
 		"eslint.config.js",
 		"playwright.config.ts",
 		"drizzle.config.ts"
+	],
+	"contentMappers": [
+		{
+			"package": "@sveltejs/ts-content-mapper",
+			"include": ["src/**/*"]
+		}
 	]
 }

@@ -20,10 +20,11 @@
 		"@neoconfetti/svelte": "^2.2.2",
 		"@sveltejs/adapter-auto": "^10.0.0",
 		"@sveltejs/kit": "^3.5.3",
+		"@sveltejs/ts-content-mapper": "^0.2.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"svelte": "^5.63.0",
 		"svelte-check": "^4.8.1",
-		"typescript": "^6.0.3",
+		"typescript": "^7.1.2",
 		"vite": "^8.4.5"
 	}
 }

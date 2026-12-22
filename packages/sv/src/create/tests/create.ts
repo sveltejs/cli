@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { isRangeWithin } from '@sveltejs/sv-utils';
 import * as find from 'empathic/find';
 import { exec } from 'tinyexec';
 import { beforeAll, describe, expect, test } from 'vitest';
@@ -73,6 +74,7 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 
 	for (const types of ['checkjs', 'typescript', 'none'] as LanguageType[]) {
 		const project = `${template}-${types}`;
+		const plainTypescript = template === 'minimal' && types === 'typescript';
 		const cwd = path.join(TEST_DIR, project);
 		fs.rmSync(cwd, { recursive: true, force: true });
 
@@ -104,8 +106,8 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 			await silenceOutput(() =>
 				createProject(cwd, {
 					types,
-					addOns: true,
-					add: ['eslint'],
+					addOns: !plainTypescript,
+					add: plainTypescript ? [] : ['eslint'],
 					install: false,
 					template,
 					fromPlayground: undefined,
@@ -116,6 +118,21 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 		}
 
 		const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'));
+
+		if (plainTypescript) {
+			test('minimal template uses TypeScript 7 directly without ESLint', () => {
+				const deps = pkg.devDependencies;
+				expect(isRangeWithin(deps.typescript, '^7.1.0')).toBe(true);
+				expect(deps['@typescript/native']).toBeUndefined();
+				expect(isRangeWithin(deps['svelte-check'], '>=4.8.1')).toBe(true);
+				expect(pkg.scripts.check).toContain('svelte-check --tsconfig ./tsconfig.json');
+				expect(isRangeWithin(deps['@sveltejs/ts-content-mapper'], '>=0.2.0')).toBe(true);
+				const config = JSON.parse(fs.readFileSync(path.join(cwd, 'tsconfig.json'), 'utf8'));
+				expect(config.contentMappers).toEqual([
+					{ package: '@sveltejs/ts-content-mapper', include: ['src/**/*'] }
+				]);
+			});
+		}
 
 		// run provided scripts that are non-blocking. All of them should exit with 0
 		// package script requires lib dir

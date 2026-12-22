@@ -24,6 +24,7 @@
 		"@libsql/client": "^0.18.0",
 		"@sveltejs/adapter-cloudflare": "^10.0.1",
 		"@sveltejs/kit": "^3.5.3",
+		"@sveltejs/ts-content-mapper": "^0.2.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"auth": "^1.7.31",
 		"better-auth": "^1.7.31",
@@ -32,7 +33,7 @@
 		"drizzle-orm": "^0.45.4",
 		"svelte": "^5.63.0",
 		"svelte-check": "^4.8.1",
-		"typescript": "^6.0.3",
+		"typescript": "^7.1.2",
 		"vite": "^8.4.5"
 	}
 }
