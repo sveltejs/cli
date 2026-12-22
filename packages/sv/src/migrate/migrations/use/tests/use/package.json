@@ -1,0 +1,7 @@
+{
+	"name": "use-test",
+	"private": true,
+	"devDependencies": {
+		"svelte": "^5.29.0"
+	}
+}

@@ -1,14 +1,5 @@
-import { Walker, parse, type AstTypes, type SvelteAst } from '@sveltejs/sv-utils';
-
-const RUNES = new Set([
-	'$state',
-	'$derived',
-	'$props',
-	'$bindable',
-	'$effect',
-	'$inspect',
-	'$host'
-]);
+import { Walker, parse, type SvelteAst } from '@sveltejs/sv-utils';
+import { usesRunes } from '../../../svelte.ts';
 
 /**
  * Turns the `{@const x = y}` tags of a component into `{const x = $derived(y)}` declaration tags.
@@ -70,25 +61,4 @@ export function migrateConstTags(content: string, runes: boolean | undefined): s
 	}
 
 	return code + content.slice(offset);
-}
-
-/** Whether the compiler would infer runes mode, which it does for components that use runes. */
-function usesRunes(ast: SvelteAst.Root): boolean {
-	let found = false;
-
-	Walker.walk(ast as unknown as AstTypes.Node, null, {
-		CallExpression(node, { next, stop }) {
-			// `$state(...)` or `$derived.by(...)`. Anything else, like `$state.count`, is a store
-			const callee = node.callee.type === 'MemberExpression' ? node.callee.object : node.callee;
-
-			if (callee.type === 'Identifier' && RUNES.has(callee.name)) {
-				found = true;
-				stop();
-			} else {
-				next();
-			}
-		}
-	});
-
-	return found;
 }

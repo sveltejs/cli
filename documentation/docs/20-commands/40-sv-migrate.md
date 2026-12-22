@@ -60,9 +60,9 @@ The migration treats a shorthand like `{Class}` as `class`, but flags it for man
 
 Review dynamic class values for overlaps: unlike `class:active`, `{ active: false }` in a class array won't remove `active` from another entry. If you rely on a boolean or `0` becoming a class name, convert it to a string explicitly. Class arrays ignore these values.
 
-To support class objects and arrays on custom elements as well as ordinary elements, the migration updates `svelte` in your `package.json` if it allows a version below 5.16.3. If the version can't be determined (for example, when using a package manager catalog), the migration warns you to check it manually. Both `sv migrate class` and `sv migrate const` check `peerDependencies.svelte` without changing it, even if it's your library's only Svelte dependency. Review the range if you see a warning.
+To support class objects and arrays on custom elements as well as ordinary elements, the migration updates `svelte` in your `package.json` if it allows a version below 5.16.3. If the version can't be determined (for example, when using a package manager catalog), the migration warns you to check it manually. `sv migrate class`, `sv migrate const` and `sv migrate use` check `peerDependencies.svelte` without changing it, even if it's your library's only Svelte dependency. Review the range if you see a warning.
 
-In a monorepo, `sv migrate class` and `sv migrate const` skip nested packages with their own `package.json`. Run the migration in each Svelte package using `--cwd <path>` so it checks the right Svelte version. If the package inherits Svelte from the workspace, the migration warns you when the version needs review instead of adding a local dependency.
+In a monorepo, `sv migrate class`, `sv migrate const` and `sv migrate use` skip nested packages with their own `package.json`. Run the migration in each Svelte package using `--cwd <path>` so it checks the right Svelte version. If the package inherits Svelte from the workspace, the migration warns you when the version needs review instead of adding a local dependency.
 
 ### `const`
 
@@ -71,6 +71,28 @@ Migrates legacy [`{@const ...}`](../svelte/@const) tags to [declaration tags](..
 Declaration tags are only available in runes mode, so the migration leaves components in legacy mode untouched. A component is migrated if it uses runes, opts in with `<svelte:options runes />`, or is put in runes mode by the `compilerOptions.runes` option in your config. Reading that option means loading your config, so install your project's dependencies before running the migration. If the config cannot be loaded, only components that use runes or opt in are migrated.
 
 Declaration tags require Svelte 5.56, so the migration updates `svelte` in your `package.json` if it allows an older version.
+
+### `use`
+
+Converts [`use:` directives](../svelte/use) to [attachments](../svelte/@attach) in legacy and runes mode. The migration imports [`fromAction`](../svelte/svelte-attachments#fromAction) from `svelte/attachments` so you can keep using existing actions, including SvelteKit's `enhance`, without rewriting their implementations.
+
+```svelte
+<!-- before -->
+<input use:focus />
+<form method="POST" use:enhance={callback}></form>
+
+<!-- after -->
+<input {@attach fromAction(focus)} />
+<form method="POST" {@attach fromAction(enhance, () => callback)}></form>
+```
+
+The getter lets the action receive updated parameters through its `update` method. In components with legacy syntax such as `export let`, the migration wraps the call in `node => fromAction(...)(node)` so that changing the parameter doesn't remount the action. Review actions that rely on mutations inside an object parameter, since `fromAction` doesn't track those deeply.
+
+The migration leaves an `@migration-task` comment for actions that may change or be undefined, such as props, template bindings and optional chains. Unlike `use:`, attachments react to changes to the action itself. Check that any actions you migrate are stable functions.
+
+It also flags actions that precede a `bind:` or `on:` directive when converting them could change the order of event listeners. For example, an input mask may need to run before `bind:value` reads the input. On elements such as `<img>`, check whether the action relies on Svelte replaying `load` or `error` events that fired before hydration. Attachments alone don't enable this replay.
+
+`fromAction` requires Svelte 5.32, so the migration updates `svelte` in your `package.json` if it allows an older version and at least one directive was converted.
 
 ### `typescript-7`
 
