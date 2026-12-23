@@ -1,4 +1,3 @@
-// @ts-check
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
@@ -19,7 +18,7 @@ export function strip_typescript(content) {
 	code = code.replace(/^[ \t]*[a-z]+[ \t]*;[ \t]*$/gm, '');
 
 	// Replace "local import" that ends with ".ts" to ".js"
-	code = code.replace(/import (.+?) from ['"](.+?)\.ts['"]/g, 'import $1 from "$2.js"');
+	code = code.replace(/import (.+?) from (['"])(.+?)\.ts\2/g, 'import $1 from $2$3.js$2');
 	return code;
 }
 
@@ -183,10 +182,11 @@ export async function generate_kit_template(dist) {
 						/** @type {string} */ attrs,
 						/** @type {string} */ typescript
 					) => {
-						const transformed = strip_typescript(typescript);
-
-						const contents = (await format('file.js', transformed, oxfmtConfig)).code
+						const stripped = strip_typescript(typescript);
+						const { code: formatted } = await format('file.js', stripped, oxfmtConfig);
+						const contents = formatted
 							.trim()
+							// indent each line so it sits correctly inside <script>
 							.replace(/^(.)/gm, '\t$1');
 
 						return `<script${attrs.replace(' lang="ts"', '')}>\n${contents}\n</script>`;

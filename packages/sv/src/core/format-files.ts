@@ -4,7 +4,7 @@ import * as p from '@clack/prompts';
 import { color, loadPackageJson, resolveCommand } from '@sveltejs/sv-utils';
 import * as walk from 'empathic/walk';
 import { exec, NonZeroExitError } from 'tinyexec';
-import { isNodeError } from './common.js';
+import { isNodeError } from './common.ts';
 import { detectPackageManager } from './package-manager.ts';
 import { findWorkspaceRoot } from './workspace.ts';
 

@@ -13,7 +13,7 @@ import {
 	type OptionValues,
 	type SetupResult
 } from '../core/config.ts';
-import { formatFiles } from '../core/formatFiles.ts';
+import { formatFiles } from '../core/format-files.ts';
 import {
 	AGENT_NAMES,
 	addAllowBuilds,
@@ -33,15 +33,15 @@ import {
 	type TemplateType,
 	create as createKit,
 	templates
-} from '../create/index.ts';
+} from '../templates/index.ts';
 import {
 	detectPlaygroundDependencies,
 	downloadPlaygroundData,
 	parsePlaygroundUrl,
 	setupPlaygroundProject,
 	validatePlaygroundUrl
-} from '../create/playground.ts';
-import { dist_dir } from '../create/utils.ts';
+} from '../templates/playground.ts';
+import { dist_dir } from '../templates/utils.ts';
 import {
 	addonArgsHandler,
 	classifyAddons,

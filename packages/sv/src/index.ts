@@ -1,6 +1,6 @@
-export type { TemplateType, LanguageType } from './create/index.ts';
+export type { TemplateType, LanguageType } from './templates/index.ts';
 
-export { create } from './create/index.ts';
+export { create } from './templates/index.ts';
 export { add } from './core/engine.ts';
 export type { AddonMap, AddResult, InstallOptions, OptionMap } from './core/engine.ts';
 export { officialAddons } from './addons/index.ts';

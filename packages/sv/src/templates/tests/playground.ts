@@ -172,9 +172,7 @@ test('detect versioned scoped dependencies from playground files', () => {
 
 test('download and convert playground e2e (svelte async)', async () => {
 	const directory = path.join(TEST_DIR, 'playground-e2e-svelte-async');
-	if (fs.existsSync(directory)) {
-		fs.rmSync(directory, { recursive: true });
-	}
+	fs.rmSync(directory, { recursive: true, force: true });
 
 	create({
 		cwd: directory,
@@ -224,9 +222,7 @@ test('download and convert playground e2e (svelte async)', async () => {
 
 test('download and convert playground e2e (pre svelte async)', async () => {
 	const directory = path.join(TEST_DIR, 'playground-e2e-pre-svelte-async');
-	if (fs.existsSync(directory)) {
-		fs.rmSync(directory, { recursive: true });
-	}
+	fs.rmSync(directory, { recursive: true, force: true });
 
 	create({
 		cwd: directory,

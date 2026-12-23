@@ -1,10 +1,10 @@
 {
 	"extends": "../../tsconfig.json",
-	"include": ["bin.ts", "src/**/*.ts"],
+	"include": ["bin.ts", "src/**/*.ts", "src/**/*.js"],
 	"exclude": [
 		"dist/**",
-		"src/create/templates/**",
-		"src/create/playground/**",
+		"src/templates/templates/**",
+		"src/templates/playground/**",
 		"src/cli/tests/snapshots/**",
 		"src/migrate/migrations/**/tests/**"
 	]
