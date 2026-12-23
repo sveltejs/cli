@@ -423,6 +423,27 @@ catalog:
 		});
 	});
 
+	it('migrates Kit 2 handleError inputs', async ({ onTestFinished }) => {
+		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-kit-hooks-'));
+		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+		fs.mkdirSync(path.join(cwd, 'src'));
+		fs.writeFileSync(
+			path.join(cwd, 'package.json'),
+			'{"devDependencies":{"@sveltejs/kit":"^2.0.0"}}'
+		);
+		const hook = path.join(cwd, 'src/hooks.server.ts');
+		fs.writeFileSync(
+			hook,
+			'export const handleError = ({ status, message }) => ({ status, message });'
+		);
+		const result = await runClosedStdin(
+			['migrate', 'sveltekit-3', '--no-git-check', '--confirm', '--no-install', '--tasks', 'all'],
+			cwd
+		);
+		expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+		expect(fs.readFileSync(hook, 'utf8')).toContain('kind');
+	});
+
 	it('checks a catalog-backed Svelte peer without updating it', async ({ onTestFinished }) => {
 		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-class-peer-'));
 		onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
