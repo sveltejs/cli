@@ -131,6 +131,21 @@ export default { plugins: [sveltekit({ files: { lib: 'src/custom' } })] };`;
 		}
 	);
 
+	test('preserves a computed Vite config when editing an existing plugin', async () => {
+		const result = await migrateConfigs(
+			null,
+			`import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig, mergeConfig } from 'vite';
+import base from './base';
+
+const plugin = sveltekit({ experimental: { explicitEnvironmentVariables: true } });
+export default defineConfig(() => mergeConfig(base, { plugins: [plugin] }));`
+		);
+		expect(result.error).toBeUndefined();
+		expect(result.viteConfig).not.toContain('explicitEnvironmentVariables');
+		expect(result.viteConfig).toContain('mergeConfig(base, { plugins: [plugin] })');
+	});
+
 	test('updates only the SvelteKit experimental options in place', async () => {
 		const result = await migrateConfigs(
 			null,

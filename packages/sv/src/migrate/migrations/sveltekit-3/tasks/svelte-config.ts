@@ -21,7 +21,9 @@ export default defineMigrationTask({
 
 		if (!configSource) return;
 		if (configSource.kind === 'vite') {
-			svelteConfig.edit({ sv, cwd }, ({ config }) => migrateExperimental(config));
+			// svelteConfig.edit can scaffold an empty config over a computed Vite export.
+			// Here we only need to edit the arguments of existing plugin calls.
+			sv.file(configSource.path, transforms.script(migrateInlineOptions));
 			return;
 		}
 
@@ -259,8 +261,32 @@ export default defineMigrationTask({
 	}
 });
 
+function migrateInlineOptions({ ast }: { ast: AstTypes.Program }): false | void {
+	const names = js.imports
+		.bindings(ast, { from: '@sveltejs/kit/vite', name: 'sveltekit' })
+		.filter((binding) => !binding.isType)
+		.map((binding) => binding.local);
+	const shadowed = js.scope.findShadowedIdentifiers([ast], names);
+	let changed = false;
+	Walker.walk(ast as AstTypes.Node, null, {
+		CallExpression({ callee, arguments: [config] }, { next }) {
+			if (
+				callee.type === 'Identifier' &&
+				names.includes(callee.name) &&
+				!shadowed.has(callee) &&
+				config?.type === 'ObjectExpression' &&
+				migrateExperimental(config)
+			) {
+				changed = true;
+			}
+			next();
+		}
+	});
+	if (!changed) return false;
+}
+
 /** Kit 2 already supported inline Vite config, so migrate the final plugin options in either case. */
-function migrateExperimental(config: AstTypes.ObjectExpression): false | void {
+function migrateExperimental(config: AstTypes.ObjectExpression): boolean {
 	const experimental = js.object.findProperty(config, { name: 'experimental' })?.value;
 	if (experimental?.type !== 'ObjectExpression') return false;
 
@@ -277,6 +303,7 @@ function migrateExperimental(config: AstTypes.ObjectExpression): false | void {
 
 	if (experimental.properties.length === before) return false;
 	if (!experimental.properties.length) js.object.removeProperty(config, { name: 'experimental' });
+	return true;
 }
 
 type Pos = { line: number; column: number };

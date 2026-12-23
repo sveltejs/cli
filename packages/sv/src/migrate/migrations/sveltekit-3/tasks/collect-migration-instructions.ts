@@ -294,7 +294,7 @@ const file = asset('foo.png');\n` +
 		],
 		summary: 'SvelteKit 3 sends expected, validation, and rendering errors through `handleError`.',
 		instructions:
-			'Replace any remaining top-level `status` and `message` reads with `error.status` and `error.message` unless `kind === "unknown"`, in which case use `500` and `"Internal Error"`. Review filtering, logging, reporting, returned error properties, and status handling for the broader set of errors. If `hooks.client` has an async hook, enable `compilerOptions.experimental.async` in `sveltekit(...)`.',
+			'Review filtering, logging, reporting, returned error properties, and status handling for the broader set of errors. If `hooks.client` has an async hook, enable `compilerOptions.experimental.async` in `sveltekit(...)`.',
 		links: guideLink('Error-handling-handleError-receives-all-errors')
 	},
 	{
