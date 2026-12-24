@@ -90,7 +90,8 @@ test.concurrent.for(testCases)('mdsvex $kind.type $variant', async (testCase, { 
 		expect(viteConfig).toContain('unwrap_images: true');
 		expect(viteConfig).toContain('plugins: [callouts(), diagram(), figures(), anchors()]');
 		expect(packageJson.devDependencies?.['@mdsvex/plugin-callouts']).toBeDefined();
-		expect(packageJson.devDependencies?.['mermaid']).toBeDefined();
+		// @mdsvex/plugin-diagram does not yet support Mermaid 13.
+		expect(packageJson.devDependencies?.mermaid).toMatch(/^\^12\./);
 	}
 
 	const vscodeExtensions = JSON.parse(
