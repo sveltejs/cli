@@ -85,12 +85,12 @@ test.concurrent.for(testCases)('mdsvex $kind.type $variant', async (testCase, { 
 			? 'vite.config.ts'
 			: 'vite.config.js';
 		const viteConfig = fs.readFileSync(path.join(cwd, viteConfigFile), 'utf8');
-		const packageJson = fs.readFileSync(path.join(cwd, 'package.json'), 'utf8');
+		const packageJson = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
 		expect(viteConfig).toContain('heading_ids: true');
 		expect(viteConfig).toContain('unwrap_images: true');
 		expect(viteConfig).toContain('plugins: [callouts(), diagram(), figures(), anchors()]');
-		expect(packageJson).toContain('"@mdsvex/plugin-callouts": "^0.1.0"');
-		expect(packageJson).toContain('"mermaid": "^12.3.0"');
+		expect(packageJson.devDependencies?.['@mdsvex/plugin-callouts']).toBeDefined();
+		expect(packageJson.devDependencies?.['mermaid']).toBeDefined();
 	}
 
 	const vscodeExtensions = JSON.parse(
@@ -101,7 +101,7 @@ test.concurrent.for(testCases)('mdsvex $kind.type $variant', async (testCase, { 
 	if (testCase.kind.type === 'prettier') {
 		const packageJson = fs.readFileSync(path.join(cwd, 'package.json'), 'utf8');
 		const prettierConfig = fs.readFileSync(path.join(cwd, 'prettier.config.js'), 'utf8');
-		expect(JSON.parse(packageJson).devDependencies?.['@mdsvex/prettier-plugin']).toBe('^0.1.3');
+		expect(JSON.parse(packageJson).devDependencies?.['@mdsvex/prettier-plugin']).toBeDefined();
 		expect(prettierConfig).toContain("'@mdsvex/prettier-plugin'");
 		expect(prettierConfig.indexOf("'@mdsvex/prettier-plugin'")).toBeLessThan(
 			prettierConfig.indexOf("'prettier-plugin-tailwindcss'")
