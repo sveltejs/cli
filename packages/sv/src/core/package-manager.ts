@@ -172,6 +172,8 @@ function isAuditDisabled(agent: AgentName, check: string[], cwd: string): boolea
 	try {
 		const { exitCode, stdout } = execSync(agent, check, {
 			nodeOptions: { cwd },
+			// resolves via `PATH` instead of `<cwd>/node_modules/.bin`
+			nodePath: false,
 			throwOnError: false
 		});
 		return exitCode === 0 && stdout.trim() === 'false';
@@ -209,6 +211,8 @@ export const auditDependencies = (agent: AgentName, cwd: string): string | undef
 	try {
 		const { exitCode, stdout, stderr } = execSync(agent, command.args, {
 			nodeOptions: { cwd },
+			// resolves via `PATH` instead of `<cwd>/node_modules/.bin`
+			nodePath: false,
 			throwOnError: false
 		});
 		const report = `${stdout}\n${stderr}`.trim();

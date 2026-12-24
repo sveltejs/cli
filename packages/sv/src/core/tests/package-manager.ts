@@ -51,6 +51,7 @@ describe('auditDependencies', () => {
 		expect(pm.version).toHaveBeenCalledWith({ cwd: '/project', packageManager: 'yarn' });
 		expect(execSync).toHaveBeenCalledExactlyOnceWith('yarn', args, {
 			nodeOptions: { cwd: '/project' },
+			nodePath: false,
 			throwOnError: false
 		});
 	});
@@ -90,6 +91,7 @@ describe('auditDependencies', () => {
 		expect(pm.version).toHaveBeenCalledWith({ cwd: '/project', packageManager: 'bun' });
 		expect(execSync).toHaveBeenCalledExactlyOnceWith('bun', ['audit'], {
 			nodeOptions: { cwd: '/project' },
+			nodePath: false,
 			throwOnError: false
 		});
 	});
@@ -124,6 +126,7 @@ describe('auditDependencies', () => {
 		expect(pm.version).not.toHaveBeenCalled();
 		expect(execSync).toHaveBeenCalledExactlyOnceWith('deno', ['audit'], {
 			nodeOptions: { cwd: '/project' },
+			nodePath: false,
 			throwOnError: false
 		});
 	});
@@ -138,6 +141,7 @@ describe('auditDependencies', () => {
 			// exactly once: a second call would mean the audit ran despite the opt-out
 			expect(execSync).toHaveBeenCalledExactlyOnceWith(agent, ['config', 'get', 'audit'], {
 				nodeOptions: { cwd: '/project' },
+				nodePath: false,
 				throwOnError: false
 			});
 		}
@@ -152,10 +156,12 @@ describe('auditDependencies', () => {
 
 			expect(execSync).toHaveBeenNthCalledWith(1, agent, ['config', 'get', 'audit'], {
 				nodeOptions: { cwd: '/project' },
+				nodePath: false,
 				throwOnError: false
 			});
 			expect(execSync).toHaveBeenNthCalledWith(2, agent, ['audit'], {
 				nodeOptions: { cwd: '/project' },
+				nodePath: false,
 				throwOnError: false
 			});
 		}
@@ -181,6 +187,7 @@ describe('auditDependencies', () => {
 				expect(execSync).toHaveBeenCalledTimes(2);
 				expect(execSync).toHaveBeenNthCalledWith(2, agent, ['audit'], {
 					nodeOptions: { cwd: '/project' },
+					nodePath: false,
 					throwOnError: false
 				});
 			}
@@ -195,6 +202,7 @@ describe('auditDependencies', () => {
 
 		expect(execSync).toHaveBeenCalledExactlyOnceWith('yarn', ['npm', 'audit'], {
 			nodeOptions: { cwd: '/project' },
+			nodePath: false,
 			throwOnError: false
 		});
 	});
