@@ -9,6 +9,7 @@ import {
 	color,
 	coerceVersion,
 	detect,
+	isRangeWithin,
 	isVersionUnsupportedBelow,
 	loadPackageJson,
 	pm,
@@ -20,7 +21,6 @@ import { Option } from 'commander';
 import * as find from 'empathic/find';
 import * as walk from 'empathic/walk';
 import { exec, execSync } from 'tinyexec';
-import { satisfies } from 'verkit';
 import { errorAndExit } from './common.ts';
 
 export const AGENT_NAMES: AgentName[] = AGENTS.filter(
@@ -217,7 +217,7 @@ function resolveAudit(agent: AgentName, cwd: string): { args: string[] } | undef
 	if (needsVersion && !version) return;
 
 	for (const rule of rules) {
-		if (rule.range && !(version && satisfies(version.version, rule.range))) continue;
+		if (rule.range && !(version && isRangeWithin(version.version, rule.range))) continue;
 		if (rule.configCheck && isAuditDisabled(agent, rule.configCheck, cwd)) return;
 		return { args: rule.args };
 	}
