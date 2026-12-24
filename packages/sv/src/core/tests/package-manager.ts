@@ -1,9 +1,15 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { pm, type AgentName } from '@sveltejs/sv-utils';
+import * as walk from 'empathic/walk';
 import { execSync } from 'tinyexec';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditDependencies } from '../package-manager.ts';
 
 vi.mock('tinyexec', () => ({ exec: vi.fn(), execSync: vi.fn() }));
+/** Returned paths don't exist on disk, so the npm root lookup falls back to the cwd. */
+vi.mock('empathic/walk', () => ({ up: vi.fn(() => ['/project']) }));
 vi.mock('@sveltejs/sv-utils', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@sveltejs/sv-utils')>();
 	return { ...actual, pm: { ...actual.pm, version: vi.fn() } };
@@ -176,23 +182,62 @@ describe('auditDependencies', () => {
 	});
 
 	it.each<AgentName>(['npm', 'pnpm'])(
-		'audits %s when the config query fails or prints garbage (fail open)',
+		'audits %s when the config query prints garbage (fail open)',
 		(agent) => {
-			for (const config of [syncResult(1, 'npm error'), syncResult(0, 'not-a-bool')]) {
-				routeExec(config, syncResult(1, 'vulnerability report'));
-				vi.mocked(execSync).mockClear();
+			routeExec(syncResult(0, 'not-a-bool'), syncResult(1, 'vulnerability report'));
 
-				expect(auditDependencies(agent, '/project')).toBe('vulnerability report');
+			expect(auditDependencies(agent, '/project')).toBe('vulnerability report');
 
-				expect(execSync).toHaveBeenCalledTimes(2);
-				expect(execSync).toHaveBeenNthCalledWith(2, agent, ['audit'], {
-					nodeOptions: { cwd: '/project' },
-					nodePath: false,
-					throwOnError: false
-				});
-			}
+			expect(execSync).toHaveBeenNthCalledWith(2, agent, ['audit'], {
+				nodeOptions: { cwd: '/project' },
+				nodePath: false,
+				throwOnError: false
+			});
 		}
 	);
+
+	it('audits pnpm when the config query fails (fail open)', () => {
+		routeExec(syncResult(1, 'pnpm error'), syncResult(1, 'vulnerability report'));
+
+		expect(auditDependencies('pnpm', '/project')).toBe('vulnerability report');
+
+		expect(execSync).toHaveBeenCalledTimes(2);
+	});
+
+	it('skips the npm audit when the config query fails (fail closed)', () => {
+		routeExec(syncResult(1, 'npm error ENOWORKSPACES'), syncResult(1, 'vulnerability report'));
+
+		expect(auditDependencies('npm', '/project')).toBeUndefined();
+
+		// exactly once: a second call would mean the audit ran despite the unreadable opt-out
+		expect(execSync).toHaveBeenCalledExactlyOnceWith('npm', ['config', 'get', 'audit'], {
+			nodeOptions: { cwd: '/project' },
+			nodePath: false,
+			throwOnError: false
+		});
+	});
+
+	it('queries the npm audit opt-out at the workspace root, not the member', () => {
+		// real directories so the root lookup reads the actual filesystem
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-npm-workspace-'));
+		const member = path.join(root, 'apps', 'web');
+		fs.mkdirSync(member, { recursive: true });
+		fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ workspaces: ['apps/*'] }));
+		vi.mocked(walk.up).mockReturnValue([member, root]);
+
+		routeExec(syncResult(0, 'false\n'), syncResult(1, 'vulnerability report'));
+
+		expect(auditDependencies('npm', member)).toBeUndefined();
+
+		// from a member the query would exit with ENOWORKSPACES: the root opt-out governs
+		expect(execSync).toHaveBeenCalledExactlyOnceWith('npm', ['config', 'get', 'audit'], {
+			nodeOptions: { cwd: root },
+			nodePath: false,
+			throwOnError: false
+		});
+
+		fs.rmSync(root, { recursive: true, force: true });
+	});
 
 	it('reports Berry audit failures without falling back to yarn audit', () => {
 		packageManagerVersion(4);

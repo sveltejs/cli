@@ -10,6 +10,7 @@ import {
 	coerceVersion,
 	detect,
 	isVersionUnsupportedBelow,
+	loadPackageJson,
 	pm,
 	resolveCommand,
 	transforms,
@@ -17,6 +18,7 @@ import {
 } from '@sveltejs/sv-utils';
 import { Option } from 'commander';
 import * as find from 'empathic/find';
+import * as walk from 'empathic/walk';
 import { exec, execSync } from 'tinyexec';
 import { satisfies } from 'verkit';
 import { errorAndExit } from './common.ts';
@@ -171,16 +173,30 @@ const AUDIT_RULES: Partial<Record<AgentName, AuditRule[]>> = {
 function isAuditDisabled(agent: AgentName, check: string[], cwd: string): boolean {
 	try {
 		const { exitCode, stdout } = execSync(agent, check, {
-			nodeOptions: { cwd },
+			nodeOptions: { cwd: agent === 'npm' ? npmProjectRoot(cwd) : cwd },
 			// resolves via `PATH` instead of `<cwd>/node_modules/.bin`
 			nodePath: false,
 			throwOnError: false
 		});
+		if (agent === 'npm' && exitCode !== 0) return true;
 		return exitCode === 0 && stdout.trim() === 'false';
 	} catch {
-		// a missing or broken config command must not disable auditing
-		return false;
+		// npm doesn't audit when the query fails; other agents do
+		return agent === 'npm';
 	}
+}
+
+function npmProjectRoot(cwd: string): string {
+	for (const directory of walk.up(cwd)) {
+		if (!fs.existsSync(path.join(directory, 'package.json'))) continue;
+		try {
+			const { data } = loadPackageJson(directory);
+			if (data.workspaces) return directory;
+		} catch {
+			// a malformed package.json is not a workspace root
+		}
+	}
+	return cwd;
 }
 
 function resolveAudit(agent: AgentName, cwd: string): { args: string[] } | undefined {
