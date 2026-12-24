@@ -132,26 +132,25 @@ export async function installDependencies(
 	}
 
 	const exitCode = proc.exitCode ?? 0;
-	if (exitCode === 0) {
-		const report = auditDependencies(agent, cwd);
-		task.success(`Successfully installed dependencies with ${color.command(agent)}`);
-		if (report) p.log.warn(report);
-		return true;
+	const succeeded = exitCode === 0;
+	const ignoredBuilds =
+		!succeeded && agent === 'pnpm' && output.join('\n').includes('ERR_PNPM_IGNORED_BUILDS');
+
+	if (!succeeded && !ignoredBuilds) {
+		task.error('Failed to install dependencies');
+		p.cancel('Operation failed.');
+		process.exit(2);
 	}
 
-	if (agent === 'pnpm' && output.join('\n').includes('ERR_PNPM_IGNORED_BUILDS')) {
-		const report = auditDependencies(agent, cwd);
-		task.success(`Installed dependencies with ${color.command(agent)}`);
+	const report = auditDependencies(agent, cwd);
+	task.success(`Successfully installed dependencies with ${color.command(agent)}`);
+	if (ignoredBuilds) {
 		p.log.warn(
 			`Some build scripts were skipped. Run ${color.command(`${agent} approve-builds`)} to approve them.`
 		);
-		if (report) p.log.warn(report);
-		return true;
 	}
-
-	task.error('Failed to install dependencies');
-	p.cancel('Operation failed.');
-	process.exit(2);
+	if (report) p.log.warn(report);
+	return true;
 }
 
 /**
