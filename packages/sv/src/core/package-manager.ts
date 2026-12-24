@@ -160,7 +160,16 @@ export async function installDependencies(
 type AuditRule = { args: string[]; range?: string; configCheck?: string[] };
 
 const AUDIT_RULES: Partial<Record<AgentName, AuditRule[]>> = {
-	npm: [{ args: ['audit'], configCheck: ['config', 'get', 'audit'] }],
+	npm: [
+		{
+			args: [
+				'audit',
+				// audit with the lowest level so all advisories are surfaced
+				'--audit-level=info'
+			],
+			configCheck: ['config', 'get', 'audit']
+		}
+	],
 	pnpm: [{ args: ['audit'], configCheck: ['config', 'get', 'audit'] }],
 	deno: [{ args: ['audit'] }],
 	yarn: [

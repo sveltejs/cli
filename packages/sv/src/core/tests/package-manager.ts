@@ -23,6 +23,11 @@ function auditResult(exitCode: number, stdout = '', stderr = '') {
 	vi.mocked(execSync).mockReturnValue(syncResult(exitCode, stdout, stderr));
 }
 
+/** The display-only npm invocation lowers the failure threshold; pnpm exits non-zero on any finding. */
+function auditArgs(agent: AgentName): string[] {
+	return agent === 'npm' ? ['audit', '--audit-level=info'] : ['audit'];
+}
+
 /** The audit-opt-out query and the audit run both go through `execSync`; route by args. */
 function routeExec(config: ReturnType<typeof syncResult>, audit: ReturnType<typeof syncResult>) {
 	vi.mocked(execSync).mockImplementation(((command: string, args: string[]) =>
@@ -165,7 +170,7 @@ describe('auditDependencies', () => {
 				nodePath: false,
 				throwOnError: false
 			});
-			expect(execSync).toHaveBeenNthCalledWith(2, agent, ['audit'], {
+			expect(execSync).toHaveBeenNthCalledWith(2, agent, auditArgs(agent), {
 				nodeOptions: { cwd: '/project' },
 				nodePath: false,
 				throwOnError: false
@@ -179,6 +184,11 @@ describe('auditDependencies', () => {
 		expect(auditDependencies(agent, '/project')).toBe('vulnerability report');
 
 		expect(execSync).toHaveBeenCalledTimes(2);
+		expect(execSync).toHaveBeenLastCalledWith(agent, auditArgs(agent), {
+			nodeOptions: { cwd: '/project' },
+			nodePath: false,
+			throwOnError: false
+		});
 	});
 
 	it.each<AgentName>(['npm', 'pnpm'])(
@@ -188,13 +198,26 @@ describe('auditDependencies', () => {
 
 			expect(auditDependencies(agent, '/project')).toBe('vulnerability report');
 
-			expect(execSync).toHaveBeenNthCalledWith(2, agent, ['audit'], {
+			expect(execSync).toHaveBeenNthCalledWith(2, agent, auditArgs(agent), {
 				nodeOptions: { cwd: '/project' },
 				nodePath: false,
 				throwOnError: false
 			});
 		}
 	);
+
+	it('shows npm advisories below the configured failure threshold', () => {
+		const report = '# npm audit report\n\n1 moderate severity vulnerability';
+		routeExec(syncResult(0, 'true\n'), syncResult(1, report));
+
+		expect(auditDependencies('npm', '/project')).toBe(report);
+
+		expect(execSync).toHaveBeenLastCalledWith('npm', ['audit', '--audit-level=info'], {
+			nodeOptions: { cwd: '/project' },
+			nodePath: false,
+			throwOnError: false
+		});
+	});
 
 	it('audits pnpm when the config query fails (fail open)', () => {
 		routeExec(syncResult(1, 'pnpm error'), syncResult(1, 'vulnerability report'));
