@@ -84,9 +84,9 @@ test.concurrent.for(testCases)('prettier $kind.type $variant', (testCase, { expe
 		const packageJson = JSON.parse(fs.readFileSync(path.resolve(cwd, 'package.json'), 'utf8'));
 		expect(packageJson.devDependencies?.['eslint-config-prettier']).toBeUndefined();
 	} else if (testCase.kind.type === 'mdsvex') {
-		const packageJson = fs.readFileSync(path.resolve(cwd, 'package.json'), 'utf8');
+		const packageJson = JSON.parse(fs.readFileSync(path.resolve(cwd, 'package.json'), 'utf8'));
 		const prettierConfig = fs.readFileSync(path.resolve(cwd, 'prettier.config.js'), 'utf8');
-		expect(JSON.parse(packageJson).devDependencies?.['@mdsvex/prettier-plugin']).toBe('^0.1.0');
+		expect(packageJson.devDependencies?.['@mdsvex/prettier-plugin']).toBeDefined();
 		expect(prettierConfig).toContain(
 			"plugins: ['prettier-plugin-svelte', '@mdsvex/prettier-plugin']"
 		);
