@@ -9,8 +9,8 @@ export type Context = Workspace & {
 	sv: SvApi;
 	/** The language variant the project is created with. `language` is the workspace-level `'ts' | 'js'` view. */
 	types: LanguageType;
-	/** Extra input passed by the caller, e.g. the playground URL. */
-	input: Record<string, unknown>;
+	/** Extra args passed by the caller, e.g. the playground URL. */
+	args: Record<string, unknown>;
 };
 
 export type Template<Id extends string = string> = {
@@ -56,8 +56,8 @@ export type ApplyTemplateOptions = {
 	cwd: string;
 	/** The language variant the project is created with. */
 	types: LanguageType;
-	/** Extra input passed to the template's `run` context. */
-	input?: Record<string, unknown>;
+	/** Extra args passed to the template's `run` context. */
+	args?: Record<string, unknown>;
 	packageManager?: AgentName;
 };
 

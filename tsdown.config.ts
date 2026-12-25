@@ -133,14 +133,14 @@ export default defineConfig([
 			}
 		},
 		hooks: {
-			async 'build:before'() {
+			'build:before'() {
 				const start = performance.now();
 
 				// where the runtime code — bundled CLI, published package and plain
 				// source/vitest runs alike — resolves templates/addons via `pkg_root
 				mkdirp(dist_dir);
 
-				await generate_kit_template(dist_dir);
+				generate_kit_template(dist_dir);
 				generate_vite_template(dist_dir);
 				generate_addon_content(dist_dir);
 				fs.cpSync('packages/sv/src/templates/playground', path.join(dist_dir, 'playground'), {

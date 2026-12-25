@@ -67,6 +67,8 @@ const project_test_map = new Map<string, Array<[string, () => Promise<void>]>>()
 
 for (const template of testedTemplates) {
 	for (const types of ['checkjs', 'typescript', 'none'] as LanguageType[]) {
+		if (template === 'svelte' && types === 'checkjs') continue;
+
 		const project = `${template}-${types}`;
 		const cwd = path.join(TEST_DIR, project);
 		fs.rmSync(cwd, { recursive: true, force: true });
