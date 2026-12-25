@@ -204,6 +204,7 @@ async function fetchGitHubDir(repo, dir, dest) {
 async function main() {
 	await updateSourceDependencies('addons');
 	await updateSourceDependencies('core');
+	await updateSourceDependencies('templates');
 
 	// Update template package.json files
 	await updatePackageFiles('packages/sv/src/templates', 'package.json', 'template');

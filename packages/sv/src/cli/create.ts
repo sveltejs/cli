@@ -28,7 +28,7 @@ import {
 	packageManagerPrompt
 } from '../core/package-manager.ts';
 import { createWorkspace, type Workspace } from '../core/workspace.ts';
-import { create as createKit, templates } from '../templates/index.ts';
+import { create as createKit, getTemplates } from '../templates/index.ts';
 import {
 	detectPlaygroundDependencies,
 	downloadPlaygroundData,
@@ -54,7 +54,7 @@ const langMap: Record<string, LanguageType> = {
 	jsdoc: 'checkjs',
 	false: 'none'
 };
-const templateChoices = templates.map((t) => t.name);
+const templateChoices = getTemplates().map((t) => t.name);
 const langOption = new Option('--types <lang>', 'add type checking').choices(langs);
 const templateOption = new Option('--template <type>', 'template to scaffold').choices(
 	templateChoices
@@ -241,6 +241,7 @@ export async function createProject(cwd: ProjectPath, options: Options) {
 				if (options.fromPlayground) return Promise.resolve<TemplateType>('minimal');
 
 				// the addon template is incompatible with "--add"
+				const templates = getTemplates();
 				const availableTemplates =
 					options.add.length > 0 ? templates.filter((t) => t.name !== 'addon') : templates;
 

@@ -44,6 +44,11 @@ export function generate_vite_template(dist) {
 			const srcPath = path.join(srcDir, name);
 			const contents = fs.readFileSync(srcPath, 'utf8');
 
+			if (name === 'package.json') {
+				fs.writeFileSync(path.join(dir, 'package.json'), contents);
+				continue;
+			}
+
 			// Handle _gitignore -> .gitignore rename (asset file)
 			if (name === '_gitignore' && lang === 'none') {
 				const dest = path.join(assets, 'DOT-gitignore');
