@@ -1,46 +1,17 @@
 import fs from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import * as find from 'empathic/find';
 import { format } from 'oxfmt';
 import oxfmtConfig from '../../../../../oxfmt.config.ts';
+import { package_variants, strip_jsdoc, strip_typescript } from '../index.ts';
 import { mkdirp } from '../utils.ts';
 
 /** @import { File, LanguageType } from '../types.ts' */
-/** @import { PackageJSON } from '../../core/common.ts' */
 
 const pkgRoot = path.resolve(import.meta.dirname, '..', '..', '..');
 const workspaceFile = find.up('pnpm-workspace.yaml', { cwd: import.meta.dirname });
 if (!workspaceFile) throw new Error('could not locate pnpm-workspace.yaml');
 const ROOT = path.dirname(workspaceFile);
-
-/** @param {string} content */
-export function strip_typescript(content) {
-	let code = stripTypeScriptTypes(content, { mode: 'strip' });
-
-	// `stripTypeScriptTypes` replace types with whitespace which we remove here
-	code = code.replace(/^[ \t]*[a-z]+[ \t]*;[ \t]*$/gm, '');
-
-	// Replace "local import" that ends with ".ts" to ".js"
-	code = code.replace(/import (.+?) from (['"])(.+?)\.ts\2/g, 'import $1 from $2$3.js$2');
-	return code;
-}
-
-/** @param {string} content */
-export function strip_jsdoc(content) {
-	return content
-		.replace(/ \/\*\*\*\//g, '')
-		.replace(
-			/\/\*\*([\s\S]+?)(@[\s\S]+?)?\*\/([\s\n]+)/g,
-			(match, description, tags, whitespace) => {
-				if (/^\s+(\*\s*)?$/.test(description)) {
-					return '';
-				}
-
-				return `/**${description.replace(/\* $/, '')}*/${whitespace}`;
-			}
-		);
-}
 
 /**
  * @param {string} string
@@ -54,41 +25,6 @@ async function replace_async(string, regexp, replacer) {
 	);
 	let i = 0;
 	return string.replace(regexp, () => replacements[i++]);
-}
-
-/**
- * Derive the per-language `package.json` variants from the template's
- * TypeScript-complete `package.json`. `checkjs` only rewrites the tsconfig
- * path in the check scripts; `none` drops typechecking entirely.
- * @param {PackageJSON} pkg
- * @param {string} template
- * @returns {Record<LanguageType, PackageJSON>}
- */
-function package_variants(pkg, template) {
-	const typescript = pkg;
-	const checkjs = structuredClone(pkg);
-	const none = structuredClone(pkg);
-
-	for (const key of ['check', 'check:watch']) {
-		if (typeof checkjs.scripts?.[key] === 'string') {
-			checkjs.scripts[key] = checkjs.scripts[key].replaceAll('./tsconfig.json', './jsconfig.json');
-		}
-	}
-
-	if (none.scripts) {
-		delete none.scripts.check;
-		delete none.scripts['check:watch'];
-	}
-
-	if (none.devDependencies) {
-		delete none.devDependencies['svelte-check'];
-
-		// `typescript` is only a typechecking dependency, except for the
-		// library template where packaging (`svelte-package`) needs it
-		if (template !== 'library') delete none.devDependencies.typescript;
-	}
-
-	return { typescript, checkjs, none };
 }
 
 /**
