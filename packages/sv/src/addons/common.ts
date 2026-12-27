@@ -378,6 +378,34 @@ export function declareCloudflareBindings(
 						.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
 				);
 
+			// configs shared via a re-export can't be augmented safely: `export { default } from
+			// './shared.ts'` would end up with a duplicate `default` export, and rewriting
+			// `import config from './shared.ts'; export default config` appends bindings that
+			// belong to another module. Bail without modifying the file.
+			const reExportsDefault = ast.body.some(
+				(node) =>
+					(node.type === 'ExportNamedDeclaration' &&
+						node.specifiers?.some(
+							(specifier) =>
+								specifier.type === 'ExportSpecifier' &&
+								((specifier.exported.type === 'Identifier' &&
+									specifier.exported.name === 'default') ||
+									(specifier.exported.type === 'Literal' &&
+										specifier.exported.value === 'default'))
+						)) ||
+					(node.type === 'ExportAllDeclaration' &&
+						node.exported?.type === 'Identifier' &&
+						node.exported.name === 'default')
+			);
+			const existingDefaultExport = ast.body.find(
+				(node): node is AstTypes.ExportDefaultDeclaration =>
+					node.type === 'ExportDefaultDeclaration'
+			);
+			if (reExportsDefault || existingDefaultExport?.declaration.type === 'Identifier') {
+				warnManual(Object.keys(opts.bindings));
+				return false;
+			}
+
 			const { value, isFallback } = js.exports.createDefault(ast, {
 				fallback: js.common.parseExpression('defineConfig({})')
 			});
