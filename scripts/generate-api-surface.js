@@ -270,6 +270,33 @@ function blockSortKey({ name, text }) {
 }
 
 /**
+ * Sort the member names of a top-level `export { … }` / `export type { … }` list,
+ * so reordering exports in the source doesn't churn the snapshot either. Members
+ * keep their `type` markers and `as` aliases, sorted byte-wise on collapsed text.
+ * @param {string} text
+ * @returns {string}
+ */
+function sortExportList(text) {
+	const match = text.match(/^(\s*export\s+(?:type\s+)?\{)([\s\S]*)(\}[^}]*$)/);
+	if (!match) return text;
+	const members = match[2]
+		.split(',')
+		.map((item) => item.trim())
+		.filter((item) => item !== '');
+	if (members.length <= 1) return text;
+	/**
+	 * @param {string} item
+	 */
+	const sortKey = (item) => item.replace(/\s+/g, ' ');
+	members.sort((a, b) => {
+		const ka = sortKey(a);
+		const kb = sortKey(b);
+		return ka < kb ? -1 : ka > kb ? 1 : 0;
+	});
+	return match[1] + '\n' + members.map((item) => '\t' + item).join(',\n') + '\n' + match[3];
+}
+
+/**
  * Reorder top-level blocks into a canonical order, so reorganizing the source
  * (moving exports between modules, changing import order) doesn't churn the
  * snapshots when the API itself is unchanged.
@@ -290,7 +317,7 @@ function sortBlocks(cleaned) {
 
 	for (const block of blocks) {
 		const key = blockSortKey(block);
-		if (key === null) rest.push(block);
+		if (key === null) rest.push({ ...block, text: sortExportList(block.text) });
 		else named.push({ ...block, key });
 	}
 

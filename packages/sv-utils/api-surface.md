@@ -5,9 +5,21 @@
 ```ts
 export {
 	AGENTS,
-	type AgentName,
-	type TsEstree as AstTypes,
 	COMMANDS,
+	constructCommand,
+	dedent,
+	detect,
+	index_d_exports$1 as css,
+	index_d_exports$2 as html,
+	index_d_exports$3 as js,
+	index_d_exports$4 as svelte,
+	json_d_exports as json,
+	package_manager_d_exports as pm,
+	pnpm_d_exports as pnpm,
+	resolveCommand,
+	text_d_exports as text,
+	transforms_d_exports as transforms,
+	type AgentName,
 	type Comments,
 	type ConfigFileReader,
 	type DemoPage,
@@ -18,21 +30,9 @@ export {
 	type SvelteConfigLocation,
 	type SvelteConfigObjects,
 	type TransformFn,
-	zimmerframe as Walker,
+	type TsEstree as AstTypes,
 	type YamlDocument,
-	constructCommand,
-	index_d_exports$1 as css,
-	dedent,
-	detect,
-	index_d_exports$2 as html,
-	index_d_exports$3 as js,
-	json_d_exports as json,
-	package_manager_d_exports as pm,
-	pnpm_d_exports as pnpm,
-	resolveCommand,
-	index_d_exports$4 as svelte,
-	text_d_exports as text,
-	transforms_d_exports as transforms
+	zimmerframe as Walker
 };
 
 declare module 'estree' {
