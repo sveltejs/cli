@@ -371,6 +371,13 @@ export function declareCloudflareBindings(
 		}
 
 		return transforms.script(({ ast, js }) => {
+			const warnManual = (names: string[]) =>
+				log.warn(
+					`Could not add the ${names
+						.map((name) => color.env(name))
+						.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
+				);
+
 			const { value, isFallback } = js.exports.createDefault(ast, {
 				fallback: js.common.parseExpression('defineConfig({})')
 			});
@@ -408,10 +415,7 @@ export function declareCloudflareBindings(
 			const env = worker ? resolveObjectProperty(worker, 'env') : undefined;
 
 			if (!env) {
-				const names = Object.keys(opts.bindings).map((name) => color.env(name));
-				log.warn(
-					`Could not add the ${names.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
-				);
+				warnManual(Object.keys(opts.bindings));
 				return false;
 			}
 
@@ -421,10 +425,7 @@ export function declareCloudflareBindings(
 			if (missing.length === 0) return false;
 
 			if (env.properties.some((property) => property.type === 'SpreadElement')) {
-				const names = missing.map(([name]) => color.env(name));
-				log.warn(
-					`Could not add the ${names.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
-				);
+				warnManual(missing.map(([name]) => name));
 				return false;
 			}
 
