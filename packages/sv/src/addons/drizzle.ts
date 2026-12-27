@@ -410,9 +410,12 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 			}
 		}
 
-		if (options.database === 'd1' && adapterVersion) {
-			declareCloudflareBindings(workspace, { bindings: { DB: 'bindings.d1()' } });
-		}
+		// the `env.DB` default for `getDb` requires `DB` to be a D1 database binding —
+		// an existing differently-typed `DB` binding is reported as a conflict instead
+		const dbBinding =
+			options.database === 'd1' && adapterVersion
+				? declareCloudflareBindings(workspace, { bindings: { DB: 'bindings.d1()' } }).DB === true
+				: false;
 
 		sv.file(
 			paths.database,
@@ -421,7 +424,12 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 					js.imports.addNamespace(ast, { from: './schema', as: 'schema' });
 					js.imports.addNamed(ast, { from: 'drizzle-orm/d1', imports: ['drizzle'] });
 
-					if (isKit3(kitVersion) && adapterVersion && isRangeWithin(adapterVersion, '>=10.0.0')) {
+					const workerEnv =
+						isKit3(kitVersion) &&
+						adapterVersion &&
+						isRangeWithin(adapterVersion, '>=10.0.0') &&
+						dbBinding;
+					if (workerEnv) {
 						// `cloudflare:workers`'s `env` only resolves inside workerd (kit 3)
 						js.imports.addNamed(ast, { from: 'cloudflare:workers', imports: ['env'] });
 						ast.body.push(

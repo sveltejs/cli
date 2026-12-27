@@ -323,25 +323,34 @@ function loadInstalledVersion(cwd: string, name: string): string | undefined {
  * Declares worker bindings in `cloudflare.config.ts`, creating the file when it doesn't exist.
  * The worker only receives env values/bindings declared there, so anything used at runtime
  * must be listed. Bindings that are already declared are left untouched.
+ *
+ * Returns, per requested binding, whether it is (now) declared as the requested binding
+ * kind. `false` covers bindings that already exist with a different binding type (warned
+ * about as a conflict) and configs the helper had to bail on.
  */
 export function declareCloudflareBindings(
 	{ sv, cwd, file, packageManager, dependencyVersion }: Workspace & { sv: SvApi },
 	opts: { bindings: Record<string, string> }
-): void {
-	if (Object.keys(opts.bindings).length === 0) return;
+): Record<string, boolean> {
+	const names = Object.keys(opts.bindings);
+	if (names.length === 0) return {};
+
+	let declared: Record<string, boolean> = {};
+	const unsupported = () => Object.fromEntries(names.map((name) => [name, false]));
 	const adapterVersion = cloudflareAdapterVersion({ cwd, dependencyVersion });
 
 	// only adapters known to be below v10 declare bindings in `wrangler.jsonc` —
 	// warn instead of writing the wrong file. An unknown major (`latest`) proceeds,
 	// like a missing adapter does.
 	if (adapterVersion && isRangeWithin(adapterVersion, '<10.0.0')) {
-		const names = Object.keys(opts.bindings).map((name) => color.env(name));
 		log.warn(
 			`An unsupported major version of ${color.warning(
 				'@sveltejs/adapter-cloudflare'
-			)} was detected. Please declare the ${names.join(', ')} bindings in ${color.path('wrangler.jsonc')} manually.`
+			)} was detected. Please declare the ${names
+				.map((name) => color.env(name))
+				.join(', ')} bindings in ${color.path('wrangler.jsonc')} manually.`
 		);
-		return;
+		return unsupported();
 	}
 
 	// cloudflare.config.ts imports from cf/config
@@ -447,29 +456,76 @@ export function declareCloudflareBindings(
 				return false;
 			}
 
-			const missing = Object.entries(opts.bindings).filter(
-				([name]) => !js.object.findProperty(env, { name })
-			);
-			if (missing.length === 0) return false;
+			const hasSpread = env.properties.some((property) => property.type === 'SpreadElement');
 
-			if (env.properties.some((property) => property.type === 'SpreadElement')) {
-				warnManual(missing.map(([name]) => name));
-				return false;
+			/**
+			 * Whether an existing binding value is declared as the requested binding kind
+			 * (`bindings.d1()`, `bindings.secret()`, ...). A `bindings.d1({ name: '...' })
+			 * call counts too. Anything else is preserved as a conflict instead of being
+			 * replaced.
+			 */
+			const matchesRequestedKind = (
+				binding: string,
+				value: AstTypes.Expression | AstTypes.Pattern
+			): boolean => {
+				const method = /^bindings\.(\w+)\(/.exec(binding)?.[1];
+				if (!method) return false;
+				return (
+					value.type === 'CallExpression' &&
+					value.callee.type === 'MemberExpression' &&
+					!value.callee.computed &&
+					value.callee.property.type === 'Identifier' &&
+					value.callee.property.name === method
+				);
+			};
+
+			const missing: Array<[string, string]> = [];
+			declared = {};
+			for (const [name, binding] of Object.entries(opts.bindings)) {
+				const existing = js.object.findProperty(env, { name });
+				if (existing) {
+					declared[name] = matchesRequestedKind(binding, existing.value);
+				} else {
+					// a spread can supply the binding too — appending after it would shadow it
+					declared[name] = !hasSpread;
+					missing.push([name, binding]);
+				}
 			}
 
-			// the requested binding expressions reference `bindings` — reuse the user's local
-			// name when they imported it aliased (`import { bindings as b } from 'cf/config'`),
-			// otherwise the rewritten config references an identifier that doesn't exist
-			const bindingsLocal =
-				js.imports.bindings(ast, { from: 'cf/config', name: 'bindings' })[0]?.local ?? 'bindings';
+			if (missing.length > 0) {
+				if (hasSpread) {
+					warnManual(missing.map(([name]) => name));
+					return false;
+				}
 
-			for (const [name, binding] of missing) {
-				js.object.property(env, {
-					name,
-					fallback: js.common.parseExpression(binding.replace(/^bindings(?=\.)/, bindingsLocal))
-				});
+				// the requested binding expressions reference `bindings` — reuse the user's local
+				// name when they imported it aliased (`import { bindings as b } from 'cf/config'`),
+				// otherwise the rewritten config references an identifier that doesn't exist
+				const bindingsLocal =
+					js.imports.bindings(ast, { from: 'cf/config', name: 'bindings' })[0]?.local ??
+					'bindings';
+
+				for (const [name, binding] of missing) {
+					js.object.property(env, {
+						name,
+						fallback: js.common.parseExpression(
+							binding.replace(/^bindings(?=\.)/, bindingsLocal)
+						)
+					});
+				}
+				js.imports.addNamed(ast, { from: 'cf/config', imports: ['bindings'] });
 			}
-			js.imports.addNamed(ast, { from: 'cf/config', imports: ['bindings'] });
+
+			const conflicts = names.filter((name) => !declared[name]);
+			if (conflicts.length > 0) {
+				log.warn(
+					`The ${conflicts
+						.map((name) => color.env(name))
+						.join(', ')} binding${conflicts.length === 1 ? ' is' : 's are'} already declared with a different binding type in ${color.path('cloudflare.config.ts')} and ${conflicts.length === 1 ? 'was' : 'were'} left untouched.`
+				);
+			}
 		})(content);
 	});
+
+	return declared;
 }
