@@ -197,7 +197,7 @@ function splitTopLevelBlocks(source) {
 
 	for (const line of source.split('\n')) {
 		if (depth <= 0 && line.trim() === '') continue;
-		const headerHere = depth === 0 && BLOCK_HEADER.test(line) && /\{\s*$/.test(line);
+		const headerHere = depth === 0 && BLOCK_HEADER.test(line) && line.includes('{');
 		current.push(line);
 		for (const char of line) {
 			if (char === '{' || char === '(' || char === '[') depth++;
