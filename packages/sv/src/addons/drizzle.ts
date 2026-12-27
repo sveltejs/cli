@@ -408,7 +408,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 			}
 		}
 
-		if (options.database === 'd1') {
+		if (options.database === 'd1' && dependencyVersion('@sveltejs/adapter-cloudflare')) {
 			declareCloudflareBindings(workspace, { bindings: { DB: 'bindings.d1()' } });
 		}
 

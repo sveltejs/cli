@@ -19,6 +19,14 @@ const { test, testCases } = setupTest(
 				}
 			},
 			{
+				type: 'd1-no-adapter',
+				options: {
+					'sveltekit-adapter': { adapter: 'auto' },
+					drizzle: { database: 'd1' },
+					'better-auth': { demo: ['password'] }
+				}
+			},
+			{
 				type: 'cloudflare-libsql',
 				options: {
 					'sveltekit-adapter': { adapter: 'cloudflare' },
@@ -37,7 +45,7 @@ const findFile = (cwd: string, names: string[]) =>
 
 test.concurrent.for(testCases)('better-auth $kind.type $variant', (testCase, { ...ctx }) => {
 	const cwd = ctx.cwd(testCase);
-	const d1 = testCase.kind.type === 'd1';
+	const d1 = testCase.kind.type.startsWith('d1');
 
 	const cloudflareConfig = readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8');
 	expect(cloudflareConfig).toMatch(/import \{[^}]*\bbindings\b[^}]*\} from ['"]cf\/config['"]/);

@@ -316,10 +316,9 @@ export function declareCloudflareBindings(
 ): void {
 	if (Object.keys(opts.bindings).length === 0) return;
 	const adapterVersion = dependencyVersion('@sveltejs/adapter-cloudflare');
-	if (!adapterVersion) return;
 
 	// adapters below v10 declare bindings in `wrangler.jsonc` — warn instead of writing the wrong file
-	if (!isSupported(adapterVersion, '10.0.0')) {
+	if (adapterVersion && !isSupported(adapterVersion, '10.0.0')) {
 		const names = Object.keys(opts.bindings).map((name) => color.env(name));
 		log.warn(
 			`An unsupported major version of ${color.warning(
