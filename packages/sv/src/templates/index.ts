@@ -54,8 +54,18 @@ export function create({ cwd, ...options }: Options): void {
 	finalize_package_json(cwd, options.name);
 }
 
-export type TemplateMetadata = { name: TemplateType; title: string; description: string };
+function finalize_package_json(cwd: string, name: string) {
+	const pkg_path = path.join(cwd, filePaths.packageJson);
+	const pkg: PackageJSON = JSON.parse(fs.readFileSync(pkg_path, 'utf-8'));
 
+	if (pkg.dependencies) pkg.dependencies = sort_record(pkg.dependencies);
+	if (pkg.devDependencies) pkg.devDependencies = sort_record(pkg.devDependencies);
+	pkg.name = sanitizeName(name, 'package');
+
+	fs.writeFileSync(pkg_path, JSON.stringify(pkg, null, '\t') + '\n');
+}
+
+type TemplateMetadata = { name: TemplateType; title: string; description: string };
 // The order of templates here determines the order they are displayed inside the CLI
 export function getTemplates(): TemplateMetadata[] {
 	return publicTemplateTypes.map((name) => ({
@@ -91,7 +101,76 @@ export async function applyTemplate({
 	};
 }
 
-export function parseTemplateFiles(files: File[], types: LanguageType): File[] {
+/**
+ * Strips the TypeScript from every `<script lang="ts">` block. The markup
+ * around the scripts is left untouched so the original formatting is
+ * preserved (e.g. double line breaks); only the script content is reprinted.
+ */
+function strip_svelte_scripts(contents: string): string {
+	return contents.replace(
+		/<script([^>]+)>([\s\S]+?)<\/script>/g,
+		(match, attrs: string, script: string) => {
+			const js = strip_typescript(script)
+				.trim()
+				// indent each line so it sits correctly inside <script>
+				.replace(/^(.)/gm, '\t$1');
+
+			return `<script${attrs.replace(' lang="ts"', '')}>\n${js}\n</script>`;
+		}
+	);
+}
+
+function write_template_files(template: Template, types: LanguageType, name: string, cwd: string) {
+	const dir = path.join(dist_dir, 'templates', template.id);
+	copy(`${dir}/assets`, cwd, (name: string) => name.replace('DOT-', '.'), kv(name));
+
+	const { source, data } = loadPackageJson(dir);
+	const contents = template.verbatim ? source : package_variant(data, template.id, types);
+	fs.writeFileSync(path.join(cwd, 'package.json'), replace(contents, kv(name)));
+
+	// the `svelte` template (create-vite) still ships per-language manifests — its
+	// language variants are upstream-authored, not derivable by stripping
+	const legacy = `${dir}/files.types=${types}.json`;
+	const single = `${dir}/files.json`;
+	const manifest = fs.existsSync(single) ? single : legacy;
+	const files = JSON.parse(fs.readFileSync(manifest, 'utf-8')) as File[];
+
+	const processed = manifest === single ? parse_template_files(files, types) : files;
+
+	processed.forEach((file) => {
+		const dest = path.join(cwd, file.name);
+		mkdirp(path.dirname(dest));
+		fs.writeFileSync(dest, replace(file.contents, kv(name)));
+	});
+}
+
+/**
+ * Derives the per-language `package.json` variant. `checkjs` only rewrites the
+ * tsconfig path in the check scripts; `none` drops typechecking entirely.
+ */
+function package_variant(pkg: PackageJSON, template: string, types: LanguageType): string {
+	if (types === 'checkjs') {
+		for (const key of ['check', 'check:watch']) {
+			if (typeof pkg.scripts?.[key] === 'string') {
+				pkg.scripts[key] = pkg.scripts[key].replaceAll('./tsconfig.json', './jsconfig.json');
+			}
+		}
+	}
+
+	if (types === 'none') {
+		delete pkg.scripts?.check;
+		delete pkg.scripts?.['check:watch'];
+		delete pkg.devDependencies?.['svelte-check'];
+
+		// `typescript` is only a typechecking dependency, except for the
+		// library template where packaging (`svelte-package`) needs it
+		if (template !== 'library') delete pkg.devDependencies?.typescript;
+	}
+
+	return JSON.stringify(pkg, null, '\t') + '\n';
+}
+
+function parse_template_files(files: File[], types: LanguageType): File[] {
 	const output: File[] = [];
 	for (const file of files) {
 		const { name, contents } = file;
@@ -136,11 +215,10 @@ export function parseTemplateFiles(files: File[], types: LanguageType): File[] {
 		// catch-all: everything else is language-independent
 		output.push(file);
 	}
-
 	return output;
 }
 
-export function strip_typescript(content: string): string {
+function strip_typescript(content: string): string {
 	let code = stripTypeScriptTypes(content, { mode: 'strip' });
 
 	// `stripTypeScriptTypes` replace types with whitespace which we remove here
@@ -152,7 +230,7 @@ export function strip_typescript(content: string): string {
 	return parse.script(code).generateCode();
 }
 
-export function strip_jsdoc(content: string): string {
+function strip_jsdoc(content: string): string {
 	return content
 		.replace(/ \/\*\*\*\//g, '')
 		.replace(
@@ -165,84 +243,4 @@ export function strip_jsdoc(content: string): string {
 				return `/**${description.replace(/\* $/, '')}*/${whitespace}`;
 			}
 		);
-}
-
-/**
- * Derives the per-language `package.json` variant. `checkjs` only rewrites the
- * tsconfig path in the check scripts; `none` drops typechecking entirely.
- */
-export function package_variant(pkg: PackageJSON, template: string, types: LanguageType): string {
-	if (types === 'checkjs') {
-		for (const key of ['check', 'check:watch']) {
-			if (typeof pkg.scripts?.[key] === 'string') {
-				pkg.scripts[key] = pkg.scripts[key].replaceAll('./tsconfig.json', './jsconfig.json');
-			}
-		}
-	}
-
-	if (types === 'none') {
-		delete pkg.scripts?.check;
-		delete pkg.scripts?.['check:watch'];
-		delete pkg.devDependencies?.['svelte-check'];
-
-		// `typescript` is only a typechecking dependency, except for the
-		// library template where packaging (`svelte-package`) needs it
-		if (template !== 'library') delete pkg.devDependencies?.typescript;
-	}
-
-	return JSON.stringify(pkg, null, '\t') + '\n';
-}
-
-/**
- * Strips the TypeScript from every `<script lang="ts">` block. The markup
- * around the scripts is left untouched so the original formatting is
- * preserved (e.g. double line breaks); only the script content is reprinted.
- */
-function strip_svelte_scripts(contents: string): string {
-	return contents.replace(
-		/<script([^>]+)>([\s\S]+?)<\/script>/g,
-		(match, attrs: string, script: string) => {
-			const js = strip_typescript(script)
-				.trim()
-				// indent each line so it sits correctly inside <script>
-				.replace(/^(.)/gm, '\t$1');
-
-			return `<script${attrs.replace(' lang="ts"', '')}>\n${js}\n</script>`;
-		}
-	);
-}
-
-function write_template_files(template: Template, types: LanguageType, name: string, cwd: string) {
-	const dir = path.join(dist_dir, 'templates', template.id);
-	copy(`${dir}/assets`, cwd, (name: string) => name.replace('DOT-', '.'), kv(name));
-
-	const { source, data } = loadPackageJson(dir);
-	const contents = template.verbatim ? source : package_variant(data, template.id, types);
-	fs.writeFileSync(path.join(cwd, 'package.json'), replace(contents, kv(name)));
-
-	// the `svelte` template (create-vite) still ships per-language manifests — its
-	// language variants are upstream-authored, not derivable by stripping
-	const legacy = `${dir}/files.types=${types}.json`;
-	const single = `${dir}/files.json`;
-	const manifest = fs.existsSync(single) ? single : legacy;
-	const files = JSON.parse(fs.readFileSync(manifest, 'utf-8')) as File[];
-
-	const processed = manifest === single ? parseTemplateFiles(files, types) : files;
-
-	processed.forEach((file) => {
-		const dest = path.join(cwd, file.name);
-		mkdirp(path.dirname(dest));
-		fs.writeFileSync(dest, replace(file.contents, kv(name)));
-	});
-}
-
-function finalize_package_json(cwd: string, name: string) {
-	const pkg_file = path.join(cwd, filePaths.packageJson);
-	const pkg: PackageJSON = JSON.parse(fs.readFileSync(pkg_file, 'utf-8'));
-
-	if (pkg.dependencies) pkg.dependencies = sort_record(pkg.dependencies);
-	if (pkg.devDependencies) pkg.devDependencies = sort_record(pkg.devDependencies);
-	pkg.name = sanitizeName(name, 'package');
-
-	fs.writeFileSync(pkg_file, JSON.stringify(pkg, null, '\t') + '\n');
 }
