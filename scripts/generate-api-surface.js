@@ -4,6 +4,9 @@
  * Strips region/source-map directives, non-deprecated block comments, import-only lines,
  * and excess blank lines. Blocks mentioning `@deprecated` are kept verbatim.
  *
+ * Sorts top-level declarations by name, so source reorganizations that only reorder
+ * declarations don't show up as snapshot diffs.
+ *
  * @remarks
  * Run: `node scripts/generate-api-surface.js` — or via root `postbuild` after `pnpm build`.
  * Output is formatted with Oxfmt using the repo root `oxfmt.config.ts` so it matches `pnpm format`.
@@ -155,6 +158,7 @@ function zimmerframeFix(source) {
 const LEADING_EXPORT = /^export\s+/;
 const DECLARATION_HEADER =
 	/^(?:export\s+)?(?:declare\s+)?(?:abstract\s+)?(?:type|interface|class|function|const|let|var|enum|namespace)\s+([A-Za-z0-9_$]+)/;
+const COMMENT_LINE = /^\s*(?:\/\*|\*|\/\/)/;
 
 /**
  * Comparison form of a declaration: `export` is dropped so a declaration shared between two
@@ -186,6 +190,9 @@ function splitTopLevelBlocks(source) {
 			else if (char === '}' || char === ')' || char === ']') depth--;
 		}
 		if (depth > 0) continue;
+		// Comment lines attach to the declaration that follows them (kept `@deprecated`
+		// JSDoc, pointer comments), so they must not flush as a standalone block.
+		if (COMMENT_LINE.test(line)) continue;
 
 		const text = current.join('\n');
 		if (text.trim() !== '') {
@@ -220,6 +227,61 @@ function dedupeAgainst(cleaned, otherName, otherBlocks) {
 
 	const pointer = `// Identical to \`${otherName}\`, see its api-surface: ${shared.sort().join(', ')}\n`;
 	return pointer + collapseBlankLines(kept.map(({ text }) => text).join('\n')).trim() + '\n';
+}
+
+/**
+ * Sort key of a block: its declared name. Blocks starting with a kept `@deprecated`
+ * JSDoc comment don't match {@link DECLARATION_HEADER} on the first line, so skip
+ * comment lines before matching. Returns `null` for non-declaration blocks
+ * (export lists, pointer comments).
+ *
+ * Deliberately separate from the `name` used for dedupe matching: deprecated
+ * declarations stay excluded from dedupe, they only get a sort order.
+ * @param {{ name: string | null, text: string }} block
+ * @returns {string | null}
+ */
+function blockSortKey({ name, text }) {
+	if (name) return name;
+	for (const line of text.split('\n')) {
+		if (line.trim() === '' || COMMENT_LINE.test(line)) continue;
+		return line.match(DECLARATION_HEADER)?.[1] ?? null;
+	}
+	return null;
+}
+
+/**
+ * Reorder top-level blocks into a canonical order, so reorganizing the source
+ * (moving exports between modules, changing import order) doesn't churn the
+ * snapshots when the API itself is unchanged.
+ *
+ * Named declarations are sorted by declared name, byte-wise (locale-independent),
+ * with a stable sort keeping same-name blocks (overloads) in their original order.
+ * Non-declaration blocks (`export { … }` lists) keep their original relative
+ * order, hoisted to the top.
+ * @param {string} cleaned
+ * @returns {string}
+ */
+function sortBlocks(cleaned) {
+	const { blocks } = splitTopLevelBlocks(cleaned);
+	/** @type {Array<{ name: string | null, text: string, key: string }>} */
+	const named = [];
+	/** @type {Array<{ name: string | null, text: string }>} */
+	const rest = [];
+
+	for (const block of blocks) {
+		const key = blockSortKey(block);
+		if (key === null) rest.push(block);
+		else named.push({ ...block, key });
+	}
+
+	named.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+
+	return (
+		[...rest, ...named]
+			.map(({ text }) => text)
+			.join('\n\n')
+			.trim() + '\n'
+	);
 }
 
 /**
@@ -317,6 +379,7 @@ export async function generateApiSurface() {
 		const deprecated = collectDeprecatedFromChunks(raw, path.dirname(dtsPath));
 		let cleaned = clean(raw);
 		cleaned = annotateDeprecatedExports(cleaned, deprecated);
+		cleaned = sortBlocks(cleaned);
 
 		surfaces.set(
 			pkg.name,
