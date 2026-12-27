@@ -386,16 +386,28 @@ export function declareCloudflareBindings(
 				config = js.functions.getArgument(config, { index: 0, fallback: js.object.create({}) });
 			}
 
-			const worker =
-				config.type === 'ObjectExpression'
-					? js.object.property(config, { name: 'worker', fallback: js.object.create({}) })
-					: undefined;
-			const env =
-				worker?.type === 'ObjectExpression'
-					? js.object.property(worker, { name: 'env', fallback: js.object.create({}) })
-					: undefined;
+			/**
+			 * Spread elements make an object's contents dynamic — a property can come from
+			 * the spread, so synthesizing a fallback (or appending a "missing" binding after
+			 * the spread) would shadow the spread's values. Bail instead of rewriting.
+			 */
+			const resolveObjectProperty = (
+				node: AstTypes.ObjectExpression,
+				name: string
+			): AstTypes.ObjectExpression | undefined => {
+				const existing = js.object.findProperty(node, { name });
+				if (existing) {
+					return existing.value.type === 'ObjectExpression' ? existing.value : undefined;
+				}
+				if (node.properties.some((property) => property.type === 'SpreadElement')) return undefined;
+				return js.object.property(node, { name, fallback: js.object.create({}) });
+			};
 
-			if (env?.type !== 'ObjectExpression') {
+			const worker =
+				config.type === 'ObjectExpression' ? resolveObjectProperty(config, 'worker') : undefined;
+			const env = worker ? resolveObjectProperty(worker, 'env') : undefined;
+
+			if (!env) {
 				const names = Object.keys(opts.bindings).map((name) => color.env(name));
 				log.warn(
 					`Could not add the ${names.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
@@ -407,6 +419,14 @@ export function declareCloudflareBindings(
 				([name]) => !js.object.findProperty(env, { name })
 			);
 			if (missing.length === 0) return false;
+
+			if (env.properties.some((property) => property.type === 'SpreadElement')) {
+				const names = missing.map(([name]) => color.env(name));
+				log.warn(
+					`Could not add the ${names.join(', ')} bindings to ${color.path('cloudflare.config.ts')}. Please add them manually.`
+				);
+				return false;
+			}
 
 			for (const [name, binding] of missing) {
 				js.object.property(env, { name, fallback: js.common.parseExpression(binding) });
