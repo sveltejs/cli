@@ -4,8 +4,8 @@ import * as find from 'empathic/find';
 import { exec } from 'tinyexec';
 import { beforeAll, describe, test } from 'vitest';
 import { createProject } from '../../cli/create.ts';
+import { silenceOutput } from '../testing.ts';
 import { type LanguageType, type TemplateType } from '../types.ts';
-import { silenceOutput } from './utils.ts';
 
 const template: TemplateType = 'library';
 const ROOT = path.dirname(find.up('pnpm-workspace.yaml', { cwd: import.meta.dirname })!);
