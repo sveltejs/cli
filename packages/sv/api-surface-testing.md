@@ -4,6 +4,7 @@
 
 ```ts
 // Identical to `sv`, see its api-surface: ADDON_IDS, AdapterId, Addon, AddonById, AddonId, AddonMap, AddonOptions, AiToolsOptions, BaseQuestion, BetterAuthOptions, BooleanQuestion, Database, DevtoolsOptions, DrizzleOptions, ExperimentalOptions, FileEdit, FileEditMultiple, MaybePromise, MdsvexOptions, MdsvexPlugin, MultiSelectQuestion, NoOptions, NumberQuestion, OfficialAddonId, OfficialAddonOptions, OfficialAddons, OptionDefinition, OptionMap, OptionValues, ParaglideOptions, PlaywrightOptions, Question, QuestionFor, SelectQuestion, SetupOptions, StringQuestion, SvApi, SveltekitAdapterOptions, TailwindcssOptions, VitestOptions, Workspace, WorkspaceOptions, adapters, plugins
+export {};
 declare module 'vitest' {
 	interface ProvidedContext {
 		testDir: string;
@@ -11,7 +12,6 @@ declare module 'vitest' {
 		variants: ProjectVariant[];
 	}
 }
-export {};
 export type AddonTestCase<Addons extends AddonMap> = {
 	variant: ProjectVariant;
 	kind: {
