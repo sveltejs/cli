@@ -417,6 +417,25 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 				? declareCloudflareBindings(workspace, { bindings: { DB: 'bindings.d1()' } }).DB === true
 				: false;
 
+		// when drizzle adds the first worker binding, `svelte-kit sync` generates the worker
+		// types in `.cloudflare/types` — only the adapter add-on adds that directory to the
+		// project's ts/jsconfig, so manually configured apps (adapter set up in Vite by hand)
+		// need it covered here too. `addToTypeConfigInclude` skips duplicate entries.
+		if (
+			options.database === 'd1' &&
+			isKit3(kitVersion) &&
+			adapterVersion &&
+			isRangeWithin(adapterVersion, '>=10.0.0')
+		) {
+			addToTypeConfigInclude({
+				sv,
+				cwd,
+				language,
+				kitVersion,
+				entry: '.cloudflare/types'
+			});
+		}
+
 		sv.file(
 			paths.database,
 			transforms.script(({ ast, js }) => {
