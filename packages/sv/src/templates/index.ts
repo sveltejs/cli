@@ -49,9 +49,9 @@ export function create({ cwd, ...options }: Options): void {
 	const template = templates[options.template];
 	write_template_files(template, options.types, options.name, cwd);
 
-	if (!template.verbatim) {
-		finalize_package_json(cwd, options.name);
-	}
+	if (template.verbatim) return;
+
+	finalize_package_json(cwd, options.name);
 }
 
 export type TemplateMetadata = { name: TemplateType; title: string; description: string };
