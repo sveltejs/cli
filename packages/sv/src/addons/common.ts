@@ -457,8 +457,17 @@ export function declareCloudflareBindings(
 				return false;
 			}
 
+			// the requested binding expressions reference `bindings` — reuse the user's local
+			// name when they imported it aliased (`import { bindings as b } from 'cf/config'`),
+			// otherwise the rewritten config references an identifier that doesn't exist
+			const bindingsLocal =
+				js.imports.bindings(ast, { from: 'cf/config', name: 'bindings' })[0]?.local ?? 'bindings';
+
 			for (const [name, binding] of missing) {
-				js.object.property(env, { name, fallback: js.common.parseExpression(binding) });
+				js.object.property(env, {
+					name,
+					fallback: js.common.parseExpression(binding.replace(/^bindings(?=\.)/, bindingsLocal))
+				});
 			}
 			js.imports.addNamed(ast, { from: 'cf/config', imports: ['bindings'] });
 		})(content);
