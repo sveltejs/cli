@@ -591,24 +591,28 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 		);
 	},
 
-	nextSteps: ({ options, packageManager, dependencyVersion, language }) => {
+	nextSteps: ({ options, packageManager, dependencyVersion, cwd }) => {
 		const pm = (command: Parameters<typeof resolveCommandArray>[1], args: string[]) =>
 			color.command(resolveCommandArray(packageManager, command, args));
 		const steps: string[] = [];
 
 		if (options.database === 'd1') {
-			if (!dependencyVersion('@sveltejs/adapter-cloudflare')) {
+			const adapterVersion = cloudflareAdapterVersion({ cwd, dependencyVersion });
+
+			if (!adapterVersion) {
 				steps.push(
 					`Cloudflare D1 requires ${color.addon('@sveltejs/adapter-cloudflare')}. Run ${pm('execute', ['sv', 'add', 'sveltekit-adapter=adapter:cloudflare'])} to add it`
+				);
+			} else if (!isRangeWithin(adapterVersion, '<10.0.0')) {
+				// pre-v10 adapters declare bindings in `wrangler.jsonc` instead — the run
+				// already warned about that, and `cf` has nothing to generate a database for
+				steps.push(
+					`Run ${pm('execute', ['cf', 'd1', 'create', '--name', '<DATABASE_NAME>'])} to generate a D1 database ID for your ${color.path('cloudflare.config.ts')}`
 				);
 			}
 
 			steps.push(
 				`Add your ${color.env('CLOUDFLARE_ACCOUNT_ID')}, ${color.env('CLOUDFLARE_DATABASE_ID')}, and ${color.env('CLOUDFLARE_D1_TOKEN')} to ${color.path('.env')}`
-			);
-
-			steps.push(
-				`Run ${pm('execute', ['cf', 'd1', 'create', '<DATABASE_NAME>'])} to generate a D1 database ID for your for your ${color.path(`cloudflare.config.${language}`)}`
 			);
 		}
 
