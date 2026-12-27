@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import process from 'node:process';
 import { log } from '@clack/prompts';
 import {
@@ -289,6 +291,35 @@ export function addToTypeConfigType(opts: {
 }
 
 /**
+ * The `@sveltejs/adapter-cloudflare` version to base support decisions on.
+ * `dependencyVersion` reads the manifest, which can hold an unparseable range
+ * (`latest`, `workspace:*`); when the range doesn't pin down a major we fall
+ * back to the installed version, so support checks don't have to guess.
+ */
+export function cloudflareAdapterVersion({
+	cwd,
+	dependencyVersion
+}: Pick<Workspace, 'cwd' | 'dependencyVersion'>): string | undefined {
+	const range = dependencyVersion('@sveltejs/adapter-cloudflare');
+	if (!range) return undefined;
+
+	// the range already pins the major (`^10.0.0`, `9.x`) — or it straddles majors /
+	// can't be parsed (`>=9 <11`, `latest`), in which case the installed version is
+	// the better signal
+	if (isRangeWithin(range, '>=10.0.0') || isRangeWithin(range, '<10.0.0')) return range;
+	return loadInstalledVersion(cwd, '@sveltejs/adapter-cloudflare') ?? range;
+}
+
+function loadInstalledVersion(cwd: string, name: string): string | undefined {
+	try {
+		const pkg = path.join(cwd, 'node_modules', ...name.split('/'), 'package.json');
+		return JSON.parse(fs.readFileSync(pkg, 'utf8')).version;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Declares worker bindings in `cloudflare.config.ts`, creating the file when it doesn't exist.
  * The worker only receives env values/bindings declared there, so anything used at runtime
  * must be listed. Bindings that are already declared are left untouched.
@@ -298,10 +329,12 @@ export function declareCloudflareBindings(
 	opts: { bindings: Record<string, string> }
 ): void {
 	if (Object.keys(opts.bindings).length === 0) return;
-	const adapterVersion = dependencyVersion('@sveltejs/adapter-cloudflare');
+	const adapterVersion = cloudflareAdapterVersion({ cwd, dependencyVersion });
 
-	// adapters below v10 declare bindings in `wrangler.jsonc` — warn instead of writing the wrong file
-	if (adapterVersion && !isRangeWithin(adapterVersion, '>=10.0.0')) {
+	// only adapters known to be below v10 declare bindings in `wrangler.jsonc` —
+	// warn instead of writing the wrong file. An unknown major (`latest`) proceeds,
+	// like a missing adapter does.
+	if (adapterVersion && isRangeWithin(adapterVersion, '<10.0.0')) {
 		const names = Object.keys(opts.bindings).map((name) => color.env(name));
 		log.warn(
 			`An unsupported major version of ${color.warning(

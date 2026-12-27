@@ -19,6 +19,7 @@ import type { AddonOptions, OptionValues } from '../core/options.ts';
 import {
 	addToTypeConfigInclude,
 	addToTypeConfigType,
+	cloudflareAdapterVersion,
 	declareCloudflareBindings,
 	getNodeTypesVersion
 } from './common.ts';
@@ -322,6 +323,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 		// kit 3 dropped the `typescript.config` hook's `include` (and deprecates the hook itself),
 		// so the project's own ts/jsconfig has to cover the drizzle config
 		const kitVersion = dependencyVersion('@sveltejs/kit');
+		const adapterVersion = cloudflareAdapterVersion(workspace);
 		if (isKit3(kitVersion)) {
 			addToTypeConfigInclude({
 				sv,
@@ -408,7 +410,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 			}
 		}
 
-		if (options.database === 'd1' && dependencyVersion('@sveltejs/adapter-cloudflare')) {
+		if (options.database === 'd1' && adapterVersion) {
 			declareCloudflareBindings(workspace, { bindings: { DB: 'bindings.d1()' } });
 		}
 
@@ -419,10 +421,7 @@ const addon: Addon<AddonOptions<DrizzleOptions>, 'drizzle'> = defineAddon({
 					js.imports.addNamespace(ast, { from: './schema', as: 'schema' });
 					js.imports.addNamed(ast, { from: 'drizzle-orm/d1', imports: ['drizzle'] });
 
-					if (
-						isKit3(kitVersion) &&
-						isRangeWithin(dependencyVersion('@sveltejs/adapter-cloudflare') ?? '', '>=10.0.0')
-					) {
+					if (isKit3(kitVersion) && adapterVersion && isRangeWithin(adapterVersion, '>=10.0.0')) {
 						// `cloudflare:workers`'s `env` only resolves inside workerd (kit 3)
 						js.imports.addNamed(ast, { from: 'cloudflare:workers', imports: ['env'] });
 						ast.body.push(
