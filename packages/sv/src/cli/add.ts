@@ -28,7 +28,7 @@ import {
 } from '../core/config.ts';
 import { applyAddons, orderAddons, setupAddons, withOptionDefaults } from '../core/engine.ts';
 import { downloadPackage, getPackageJSON } from '../core/fetch-packages.ts';
-import { formatFiles } from '../core/formatFiles.ts';
+import { formatFiles } from '../core/format-files.ts';
 import { npmPackageUrl, parseNpmSpecifier, registryPackageUrl } from '../core/npm-registry.ts';
 import type { Question } from '../core/options.ts';
 import {

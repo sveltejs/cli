@@ -204,9 +204,10 @@ async function fetchGitHubDir(repo, dir, dest) {
 async function main() {
 	await updateSourceDependencies('addons');
 	await updateSourceDependencies('core');
+	await updateSourceDependencies('templates');
 
 	// Update template package.json files
-	await updatePackageFiles('packages/sv/src/create/templates', 'package.json', 'template');
+	await updatePackageFiles('packages/sv/src/templates', 'package.json', 'template');
 
 	const aiToolsBase = path.resolve('packages', 'sv', 'src', 'addons', 'ai-tools');
 	const aiToolsRepo = 'sveltejs/ai-tools';

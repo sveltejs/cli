@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findFormatScript } from '../formatFiles.ts';
+import { findFormatScript } from '../format-files.ts';
 
 const dirs: string[] = [];
 

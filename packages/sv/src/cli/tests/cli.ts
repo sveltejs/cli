@@ -25,6 +25,8 @@ beforeAll(() => {
 describe('cli', () => {
 	const testCases = [
 		{ projectName: 'create-only', args: ['--no-add-ons'] },
+		{ projectName: 'create-checkjs', types: 'jsdoc', args: ['--no-add-ons'] },
+		{ projectName: 'create-none', types: false, args: ['--no-add-ons'] },
 		{
 			projectName: 'create-adapter-auto',
 			args: ['--add', 'sveltekit-adapter=adapter:auto'],
@@ -74,11 +76,13 @@ describe('cli', () => {
 				projectName,
 				args,
 				template = 'minimal',
+				types = 'ts',
 				snapshot = true
 			} = testCase as {
 				projectName: string;
 				args: string[];
 				template?: string;
+				types?: 'ts' | 'jsdoc' | false;
 				snapshot?: boolean;
 			};
 
@@ -90,7 +94,7 @@ describe('cli', () => {
 				projectPath,
 				'--template',
 				template,
-				...(template === 'addon' ? [] : ['--types', 'ts']),
+				...(template === 'addon' ? [] : types ? ['--types', types] : ['--no-types']),
 				'--no-install',
 				...args
 			];

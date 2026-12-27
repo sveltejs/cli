@@ -12,6 +12,7 @@ import type {
 	Question,
 	StringQuestion
 } from './options.ts';
+import type { MaybePromise, Prettify } from './types.ts';
 import type { Workspace, WorkspaceOptions } from './workspace.ts';
 
 export type { OptionValues } from './options.ts';
@@ -319,16 +320,10 @@ export function createLoadedAddon(addon: Addon<any>): LoadedAddon {
 	};
 }
 
-type MaybePromise<T> = Promise<T> | T;
-
 export type Verification = {
 	name: string;
 	run: () => MaybePromise<{ success: boolean; message: string | undefined }>;
 };
-
-type Prettify<T> = {
-	[K in keyof T]: T[K];
-} & unknown;
 
 // Builder pattern for addon options
 export type OptionBuilder<
