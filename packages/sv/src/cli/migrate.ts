@@ -257,7 +257,7 @@ async function determineTasks(
 
 	const tasksToRun = [...prerequisiteTasks];
 	if (options.tasks) {
-		tasksToRun.push(...selectTasksFromArgs(options.tasks, selectableTasks));
+		tasksToRun.push(...selectTasksFromArgs(options.tasks, allTasks));
 	} else if (selectableTasks.length > 0) {
 		const message = 'Select the tasks to run';
 		common.assertPrompt(message, 'Pass the tasks to run with --tasks, e.g. --tasks <task...>.');
@@ -344,7 +344,10 @@ export function formatAvailableTasks(tasks: TaskWithOptions[]) {
 		.join('\n');
 }
 
-export function selectTasksFromArgs(selectedTaskIds: string[], selectableTasks: TaskWithOptions[]) {
+export function selectTasksFromArgs(selectedTaskIds: string[], allTasks: TaskWithOptions[]) {
+	// prerequisites always run, so naming one is fine; 'all' and the return
+	// value only cover selectable tasks, as the caller adds prerequisites itself
+	const selectableTasks = allTasks.filter((t) => !t.prerequisite);
 	if (
 		selectedTaskIds.length > 1 &&
 		(selectedTaskIds.includes('all') || selectedTaskIds.includes('prerequisite'))
@@ -364,7 +367,7 @@ export function selectTasksFromArgs(selectedTaskIds: string[], selectableTasks: 
 		return selectableTasks;
 	}
 
-	const invalidTasks = selectedTaskIds.filter((id) => !selectableTasks.some((t) => t.id === id));
+	const invalidTasks = selectedTaskIds.filter((id) => !allTasks.some((t) => t.id === id));
 	if (invalidTasks.length > 0) {
 		common.errorAndExit(
 			`Unknown migration task${invalidTasks.length === 1 ? '' : 's'}: ${invalidTasks

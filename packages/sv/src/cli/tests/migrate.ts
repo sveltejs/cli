@@ -76,6 +76,19 @@ describe('selectTasks', () => {
 		expect(selectTasksFromArgs(['env-vars'], selectableTasks)).toEqual([selectableTasks[1]]);
 	});
 
+	it('accepts prerequisite task ids without selecting them again', () => {
+		const allTasks = [{ ...selectableTasks[0], prerequisite: true }, selectableTasks[1]];
+		expect(selectTasksFromArgs(['svelte-config'], allTasks)).toEqual([]);
+		expect(selectTasksFromArgs(['svelte-config', 'env-vars'], allTasks)).toEqual([
+			selectableTasks[1]
+		]);
+	});
+
+	it('excludes prerequisite tasks from all', () => {
+		const allTasks = [{ ...selectableTasks[0], prerequisite: true }, selectableTasks[1]];
+		expect(selectTasksFromArgs(['all'], allTasks)).toEqual([selectableTasks[1]]);
+	});
+
 	it('exits when all is combined with a task', () => {
 		mockExit();
 		expect(() => selectTasksFromArgs(['all', 'env-vars'], selectableTasks)).toThrow('exit 1');
