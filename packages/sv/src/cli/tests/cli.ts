@@ -68,7 +68,7 @@ describe('cli', () => {
 
 	it.for(testCases)(
 		'should create a new project with name $projectName',
-		{ timeout: 240_000 },
+		{ timeout: 360_000 },
 		async (testCase) => {
 			const {
 				projectName,

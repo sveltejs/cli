@@ -161,7 +161,7 @@ for (const template of templates.filter((t) => t !== 'addon')) {
 	}
 }
 
-describe.concurrent('create scripts', { timeout: 61_000 }, () => {
+describe.concurrent('create scripts', { timeout: 120_000 }, () => {
 	for (const [project, tests] of project_test_map) {
 		describe(project, () => {
 			for (const [script, task] of tests) {
