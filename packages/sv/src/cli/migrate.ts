@@ -259,18 +259,17 @@ async function determineTasks(
 	if (options.tasks) {
 		tasksToRun.push(...selectTasksFromArgs(options.tasks, selectableTasks));
 	} else if (selectableTasks.length > 0) {
-		const prerequisiteIds = prerequisiteTasks.map((t) => t.id).join(', ');
-		const message = prerequisiteTasks.length
-			? `Select tasks to run; prerequisites always included: ${color.command(prerequisiteIds)}`
-			: 'Select the tasks to run';
+		const message = 'Select the tasks to run';
 		common.assertPrompt(message, 'Pass the tasks to run with --tasks, e.g. --tasks <task...>.');
 		const selectedTaskIds = await p.multiselect({
 			message,
-			options: selectableTasks.map((t) => ({
+			options: allTasks.map((t) => ({
 				value: t.id,
 				label: t.id,
-				hint: t.description
+				hint: t.description + (t.prerequisite ? ` ${color.warning('prerequisite')}` : ''),
+				disabled: t.prerequisite
 			})),
+			initialValues: prerequisiteTasks.map((t) => t.id),
 			required: false
 		});
 
