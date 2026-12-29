@@ -11,7 +11,6 @@ import {
 	detect,
 	isRangeWithin,
 	isVersionUnsupportedBelow,
-	loadPackageJson,
 	pm,
 	resolveCommand,
 	transforms,
@@ -19,7 +18,6 @@ import {
 } from '@sveltejs/sv-utils';
 import { Option } from 'commander';
 import * as find from 'empathic/find';
-import * as walk from 'empathic/walk';
 import { exec, execSync } from 'tinyexec';
 import { errorAndExit } from './common.ts';
 
@@ -182,9 +180,13 @@ const AUDIT_RULES: Partial<Record<AgentName, AuditRule[]>> = {
 };
 
 function isAuditDisabled(agent: AgentName, check: string[], cwd: string): boolean {
+	const root = agent === 'npm' ? npmProjectRoot(cwd) : cwd;
+	// without a resolvable project the opt-out can't be honored: skip the audit (fail closed)
+	if (!root) return true;
+
 	try {
 		const { exitCode, stdout } = execSync(agent, check, {
-			nodeOptions: { cwd: agent === 'npm' ? npmProjectRoot(cwd) : cwd },
+			nodeOptions: { cwd: root },
 			// resolves via `PATH` instead of `<cwd>/node_modules/.bin`
 			nodePath: false,
 			throwOnError: false
@@ -197,17 +199,26 @@ function isAuditDisabled(agent: AgentName, check: string[], cwd: string): boolea
 	}
 }
 
-function npmProjectRoot(cwd: string): string {
-	for (const directory of walk.up(cwd)) {
-		if (!fs.existsSync(path.join(directory, 'package.json'))) continue;
-		try {
-			const { data } = loadPackageJson(directory);
-			if (data.workspaces) return directory;
-		} catch {
-			// a malformed package.json is not a workspace root
-		}
+/**
+ * npm applies config from the project it targets, so the opt-out must be read from the root npm
+ * itself resolves. A descendant with its own package.json (e.g. a standalone example beside a
+ * workspace) is not governed by an ancestor's `workspaces` field, so walking manifests for one
+ * selects the wrong root and misses the member's own `audit=false`. An unresolvable root is
+ * reported as absent: the caller fails closed rather than auditing under an unverified opt-out.
+ */
+function npmProjectRoot(cwd: string): string | undefined {
+	try {
+		const { exitCode, stdout } = execSync('npm', ['prefix'], {
+			nodeOptions: { cwd },
+			// resolves via `PATH` instead of `<cwd>/node_modules/.bin`
+			nodePath: false,
+			throwOnError: false
+		});
+		const root = stdout.trim();
+		return exitCode === 0 && root ? root : undefined;
+	} catch {
+		return;
 	}
-	return cwd;
 }
 
 function resolveAudit(agent: AgentName, cwd: string): { args: string[] } | undefined {
