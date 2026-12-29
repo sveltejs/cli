@@ -308,9 +308,10 @@ export function withOptionDefaults(
 	const options = { ...values };
 	for (const [id, question] of Object.entries(addon.options)) {
 		// include if `condition` is met
-		if (question.condition?.(options) !== false) options[id] ??= question.default;
+		if (question.condition?.(options) === false) continue;
+		options[id] ??= question.default;
 
-		// include if disabled values are also initial values
+		// include if disabled values are also initial values, mirroring `clack`
 		if (question.type !== 'multiselect') continue;
 		const current = options[id];
 		if (!Array.isArray(current)) continue;

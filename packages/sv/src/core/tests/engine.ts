@@ -159,6 +159,25 @@ describe('locked multiselect options', () => {
 		});
 		expect(withOptionDefaults(loaded(addon).addon, {}).plugins).toBeUndefined();
 	});
+
+	it("keeps provided values untouched when their 'condition' fails", () => {
+		const addon = defineAddon({
+			id: 'conditioned',
+			options: defineAddonOptions()
+				.add('plugins', {
+					type: 'multiselect',
+					question: 'Which plugins?',
+					options: [{ value: 'always', label: 'always', disabled: true }],
+					default: ['always'],
+					required: false,
+					condition: () => false
+				})
+				.build(),
+			run: () => {}
+		});
+		// matches the interactive path, where a failed condition skips the question entirely
+		expect(withOptionDefaults(loaded(addon).addon, { plugins: [] })).toEqual({ plugins: [] });
+	});
 });
 
 describe('sv.removeFile', () => {
