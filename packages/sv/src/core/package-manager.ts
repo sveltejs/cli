@@ -232,7 +232,29 @@ function resolveAudit(agent: AgentName, cwd: string): { args: string[] } | undef
 	for (const rule of rules) {
 		if (rule.range && !(version && isRangeWithin(version.version, rule.range))) continue;
 		if (rule.configCheck && isAuditDisabled(agent, rule.configCheck, cwd)) return;
+		if (agent === 'pnpm' && isPnpmOffline(cwd)) return;
 		return { args: rule.args };
+	}
+}
+
+/**
+ * pnpm's explicit offline mode serves the install entirely from the local store, so a following
+ * registry-bound audit only sends the dependency inventory to the registry (or fails with a fetch
+ * stack trace when the registry is unreachable). `preferOffline` is a separate setting that
+ * permits requests, so only `offline: true` suppresses the audit. An unreadable setting fails
+ * open: the audit runs as it would otherwise.
+ */
+function isPnpmOffline(cwd: string): boolean {
+	try {
+		const { exitCode, stdout } = execSync('pnpm', ['config', 'get', 'offline'], {
+			nodeOptions: { cwd },
+			// resolves via `PATH` instead of `<cwd>/node_modules/.bin`
+			nodePath: false,
+			throwOnError: false
+		});
+		return exitCode === 0 && stdout.trim() === 'true';
+	} catch {
+		return false;
 	}
 }
 

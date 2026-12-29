@@ -34,20 +34,24 @@ function auditArgs(agent: AgentName): string[] {
 }
 
 /**
- * The audit-opt-out query, the npm root resolution and the audit run all go through `execSync`;
- * route by args. npm resolves its project root first, defaulting to the tested cwd.
+ * The audit-opt-out query, the pnpm offline query, the npm root resolution and the audit run all
+ * go through `execSync`; route by args. npm resolves its project root first, defaulting to the
+ * tested cwd, and pnpm is not offline by default.
  */
 function routeExec(
 	config: ReturnType<typeof syncResult>,
 	audit: ReturnType<typeof syncResult>,
-	prefix: ReturnType<typeof syncResult> = syncResult(0, '/project\n')
+	prefix: ReturnType<typeof syncResult> = syncResult(0, '/project\n'),
+	offline: ReturnType<typeof syncResult> = syncResult(0, 'false\n')
 ) {
 	vi.mocked(execSync).mockImplementation(((command: string, args: string[]) =>
-		args[0] === 'prefix'
-			? prefix
-			: args.includes('config')
-				? config
-				: audit) as unknown as typeof execSync);
+		args.includes('offline')
+			? offline
+			: args[0] === 'prefix'
+				? prefix
+				: args.includes('config')
+					? config
+					: audit) as unknown as typeof execSync);
 }
 
 function packageManagerVersion(major: number, minor = 0, patch = 0) {
@@ -219,7 +223,8 @@ describe('auditDependencies', () => {
 
 		expect(auditDependencies(agent, '/project')).toBe('vulnerability report');
 
-		expect(execSync).toHaveBeenCalledTimes(agent === 'npm' ? 3 : 2);
+		// npm: root, config, audit — pnpm: config, offline, audit
+		expect(execSync).toHaveBeenCalledTimes(3);
 		expect(execSync).toHaveBeenLastCalledWith(agent, auditArgs(agent), {
 			nodeOptions: { cwd: '/project' },
 			nodePath: false,
@@ -260,7 +265,40 @@ describe('auditDependencies', () => {
 
 		expect(auditDependencies('pnpm', '/project')).toBe('vulnerability report');
 
+		expect(execSync).toHaveBeenCalledTimes(3);
+	});
+
+	it('skips the pnpm audit when the project is explicitly offline', () => {
+		// the audit opt-out is unset (enabled) and `offline: true` serves the install from the store
+		routeExec(
+			syncResult(0, ''),
+			syncResult(1, 'vulnerability report'),
+			undefined,
+			syncResult(0, 'true\n')
+		);
+
+		expect(auditDependencies('pnpm', '/project')).toBeUndefined();
+
+		// three queries, but the registry-bound audit never runs
 		expect(execSync).toHaveBeenCalledTimes(2);
+		expect(execSync).toHaveBeenLastCalledWith('pnpm', ['config', 'get', 'offline'], {
+			nodeOptions: { cwd: '/project' },
+			nodePath: false,
+			throwOnError: false
+		});
+	});
+
+	it('audits pnpm when the offline query fails (fail open)', () => {
+		routeExec(
+			syncResult(0, ''),
+			syncResult(1, 'vulnerability report'),
+			undefined,
+			syncResult(1, 'pnpm error')
+		);
+
+		expect(auditDependencies('pnpm', '/project')).toBe('vulnerability report');
+
+		expect(execSync).toHaveBeenCalledTimes(3);
 	});
 
 	it('skips the npm audit when the config query fails (fail closed)', () => {
@@ -369,7 +407,7 @@ describe('installDependencies', () => {
 		expect(exit).not.toHaveBeenCalled();
 		exit.mockRestore();
 
-		// the successful install proceeds to the audit
-		expect(execSync).toHaveBeenCalledTimes(2);
+		// the successful install proceeds to the audit (opt-out, offline, audit)
+		expect(execSync).toHaveBeenCalledTimes(3);
 	});
 });
