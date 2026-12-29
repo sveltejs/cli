@@ -248,9 +248,9 @@ async function determineTasks(
 			);
 		}
 		workflow.push(
-			`To make migration changes easier to review, run ${color.command('one selectable task at a time')} and ${color.command('commit after each run')}.`,
+			`To make migration changes easier to review, run one task at a time.`,
 			'Tasks are intended to create focused commits, not independent migration paths.',
-			`Most projects need ${color.warning('all applicable tasks')} before they work correctly.`
+			`All tasks should be run to complete the migration.`
 		);
 		p.note(workflow.join('\n'), 'Recommended workflow', { format: (line) => line });
 	}
