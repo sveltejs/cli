@@ -131,10 +131,13 @@ export async function installDependencies(
 		// fall through to exit-code handling below
 	}
 
-	const exitCode = proc.exitCode ?? 0;
+	const exitCode = proc.exitCode;
 	const succeeded = exitCode === 0;
 	const ignoredBuilds =
-		!succeeded && agent === 'pnpm' && output.join('\n').includes('ERR_PNPM_IGNORED_BUILDS');
+		exitCode !== undefined &&
+		!succeeded &&
+		agent === 'pnpm' &&
+		output.join('\n').includes('ERR_PNPM_IGNORED_BUILDS');
 
 	if (!succeeded && !ignoredBuilds) {
 		task.error('Failed to install dependencies');

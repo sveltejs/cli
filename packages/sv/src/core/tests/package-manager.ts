@@ -1,19 +1,30 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pm, type AgentName } from '@sveltejs/sv-utils';
+import process from 'node:process';
+import * as p from '@clack/prompts';
+import { commandExists, pm, type AgentName } from '@sveltejs/sv-utils';
 import * as walk from 'empathic/walk';
-import { execSync } from 'tinyexec';
+import { exec, execSync } from 'tinyexec';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { auditDependencies } from '../package-manager.ts';
+import { auditDependencies, installDependencies } from '../package-manager.ts';
 
 vi.mock('tinyexec', () => ({ exec: vi.fn(), execSync: vi.fn() }));
 /** Returned paths don't exist on disk, so the npm root lookup falls back to the cwd. */
 vi.mock('empathic/walk', () => ({ up: vi.fn(() => ['/project']) }));
 vi.mock('@sveltejs/sv-utils', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@sveltejs/sv-utils')>();
-	return { ...actual, pm: { ...actual.pm, version: vi.fn() } };
+	return {
+		...actual,
+		commandExists: vi.fn(),
+		pm: { ...actual.pm, version: vi.fn() }
+	};
 });
+vi.mock('@clack/prompts', () => ({
+	taskLog: vi.fn(),
+	log: { warn: vi.fn() },
+	cancel: vi.fn()
+}));
 
 function syncResult(exitCode: number, stdout = '', stderr = '') {
 	return { exitCode, stdout, stderr } as unknown as ReturnType<typeof execSync>;
@@ -41,6 +52,24 @@ function packageManagerVersion(major: number, minor = 0, patch = 0) {
 		patch,
 		version: `${major}.${minor}.${patch}`
 	});
+}
+
+/** A streaming install child: lines are consumed through the async iterator, then the exit code is read. */
+function installResult(lines: string[], exitCode: number | undefined) {
+	let index = 0;
+	return {
+		exitCode,
+		[Symbol.asyncIterator]() {
+			return {
+				next: () =>
+					Promise.resolve(
+						index < lines.length
+							? { done: false as const, value: lines[index++] }
+							: { done: true as const }
+					)
+			};
+		}
+	} as unknown as ReturnType<typeof exec>;
 }
 
 beforeEach(() => auditResult(0));
@@ -273,5 +302,46 @@ describe('auditDependencies', () => {
 			nodePath: false,
 			throwOnError: false
 		});
+	});
+});
+
+describe('installDependencies', () => {
+	function mockInstall(lines: string[], exitCode: number | undefined) {
+		vi.mocked(commandExists).mockReturnValue(true);
+		vi.mocked(p.taskLog).mockReturnValue({
+			message: vi.fn(),
+			success: vi.fn(),
+			error: vi.fn()
+		} as never);
+		vi.mocked(exec).mockReturnValue(installResult(lines, exitCode));
+	}
+
+	it('fails an install terminated by a signal instead of auditing it', async () => {
+		// no exit code means the child was killed: even a recognized pnpm result must not count
+		mockInstall(['ERR_PNPM_IGNORED_BUILDS... skip the build scripts'], undefined);
+		const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+			throw 'process.exit';
+		});
+
+		await expect(installDependencies('pnpm', '/project')).rejects.toBe('process.exit');
+		expect(exit).toHaveBeenCalledWith(2);
+		expect(exit.mockRestore()).toBeUndefined();
+
+		// neither the audit opt-out query nor the audit itself may run
+		expect(execSync).not.toHaveBeenCalled();
+	});
+
+	it('still recognizes pnpm ignored-builds on a real non-zero exit', async () => {
+		mockInstall(['ERR_PNPM_IGNORED_BUILDS... skip the build scripts'], 1);
+		const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+			throw 'process.exit';
+		});
+
+		await expect(installDependencies('pnpm', '/project')).resolves.toBe(true);
+		expect(exit).not.toHaveBeenCalled();
+		exit.mockRestore();
+
+		// the successful install proceeds to the audit
+		expect(execSync).toHaveBeenCalledTimes(2);
 	});
 });
