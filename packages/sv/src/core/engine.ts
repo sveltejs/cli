@@ -307,6 +307,7 @@ export function withOptionDefaults(
 ): OptionValues<any> {
 	const options = { ...values };
 	for (const [id, question] of Object.entries(addon.options)) {
+		// we'll only apply defaults to options that don't explicitly fail their conditions
 		if (question.condition?.(options) !== false) options[id] ??= question.default;
 	}
 	return options;
@@ -387,14 +388,7 @@ async function runAddon({
 }: RunAddon) {
 	let modifiedFiles = new Set<string>();
 
-	// apply default addon options
-	const options: OptionValues<any> = { ...workspaceOptions };
-	for (const [id, question] of Object.entries(addon.options)) {
-		// we'll only apply defaults to options that don't explicitly fail their conditions
-		if (question.condition?.(options) !== false) {
-			options[id] ??= question.default;
-		}
-	}
+	const options = withOptionDefaults(addon, workspaceOptions);
 
 	const { sv, finalize } = prepareSvApi(workspace, {
 		confirmCatalogUpdates,
