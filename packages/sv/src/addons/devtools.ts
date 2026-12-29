@@ -17,8 +17,8 @@ export const plugins: Plugin[] = [
 		id: 'vite-devtools-svelte',
 		preselected: true,
 		package: '@sveltejs/vite-devtools-svelte',
-		hint: 'Always installed',
 		version: '^0.11.1',
+		hint: 'Always installed',
 		disabled: true
 	},
 	{ id: 'rolldown', preselected: true, package: '@vitejs/devtools-rolldown', version: '^0.9.2' },
