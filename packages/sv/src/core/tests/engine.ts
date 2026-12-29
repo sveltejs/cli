@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { defineAddon, defineAddonOptions, type LoadedAddon } from '../config.ts';
-import { applyAddons, prepareSvApi, setupAddons } from '../engine.ts';
+import { applyAddons, prepareSvApi, setupAddons, withOptionDefaults } from '../engine.ts';
 import { createWorkspace } from '../workspace.ts';
 
 function makeWorkspace() {
@@ -61,6 +61,103 @@ describe('applyAddons cancel propagation', () => {
 		});
 		expect(status.child).toBe('success');
 		expect(ran).toBe(true);
+	});
+});
+
+describe('locked multiselect options', () => {
+	function lockedAddon() {
+		let received: string[] | undefined;
+		const addon = defineAddon({
+			id: 'locked',
+			options: defineAddonOptions()
+				.add('plugins', {
+					type: 'multiselect',
+					question: 'Which plugins?',
+					options: [
+						{ value: 'always', label: 'always', disabled: true },
+						{ value: 'oxc', label: 'oxc' }
+					],
+					default: ['always'],
+					required: false
+				})
+				.build(),
+			run: ({ options }) => {
+				received = options.plugins;
+			}
+		});
+		return { addon, value: () => received };
+	}
+
+	it('merges disabled options into explicitly provided values', async () => {
+		const { addon, value } = lockedAddon();
+		const workspace = await createWorkspace({ cwd: makeWorkspace() });
+		const addons = [loaded(addon)];
+		await applyAddons({
+			loadedAddons: addons,
+			workspace,
+			setupResults: await setupAddons(addons, workspace, { locked: { plugins: ['oxc'] } }),
+			options: { locked: { plugins: ['oxc'] } }
+		});
+		expect(value()).toEqual(['oxc', 'always']);
+	});
+
+	it('keeps provided values without disabled options unchanged', () => {
+		const addon = defineAddon({
+			id: 'plain',
+			options: defineAddonOptions()
+				.add('plugins', {
+					type: 'multiselect',
+					question: 'Which plugins?',
+					options: [{ value: 'oxc', label: 'oxc' }],
+					default: [],
+					required: false
+				})
+				.build(),
+			run: () => {}
+		});
+		expect(withOptionDefaults(loaded(addon).addon, { plugins: ['oxc'] })).toEqual({
+			plugins: ['oxc']
+		});
+	});
+
+	it('does not force display-only disabled options into provided values', () => {
+		const addon = defineAddon({
+			id: 'display-only',
+			options: defineAddonOptions()
+				.add('plugins', {
+					type: 'multiselect',
+					question: 'Which plugins?',
+					options: [
+						{ value: 'unavailable', label: 'unavailable', disabled: true },
+						{ value: 'oxc', label: 'oxc' }
+					],
+					default: [],
+					required: false
+				})
+				.build(),
+			run: () => {}
+		});
+		expect(withOptionDefaults(loaded(addon).addon, { plugins: ['oxc'] })).toEqual({
+			plugins: ['oxc']
+		});
+	});
+
+	it("leaves values 'undefined' when their 'condition' fails", () => {
+		const addon = defineAddon({
+			id: 'conditioned',
+			options: defineAddonOptions()
+				.add('plugins', {
+					type: 'multiselect',
+					question: 'Which plugins?',
+					options: [{ value: 'always', label: 'always', disabled: true }],
+					default: ['always'],
+					required: false,
+					condition: () => false
+				})
+				.build(),
+			run: () => {}
+		});
+		expect(withOptionDefaults(loaded(addon).addon, {}).plugins).toBeUndefined();
 	});
 });
 
