@@ -30,7 +30,9 @@ test.concurrent.for(testCases)('devtools $variant', (testCase, { expect, ...ctx 
 	expect(pkg.devDependencies).toHaveProperty('@vitejs/devtools', '^0.8.3');
 	expect(pkg.devDependencies).toHaveProperty('@sveltejs/vite-devtools-svelte', '^0.11.0');
 	for (const plugin of plugins) {
-		const selected = testCase.kind.type === 'default' ? plugin.preselected : plugin.id === 'oxc';
+		const locked = plugin.disabled && plugin.preselected;
+		const selected =
+			locked || (testCase.kind.type === 'default' ? plugin.preselected : plugin.id === 'oxc');
 		const assertion = expect(pkg.devDependencies);
 		if (selected) assertion.toHaveProperty(plugin.package, plugin.version);
 		else assertion.not.toHaveProperty(plugin.package);
