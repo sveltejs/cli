@@ -138,3 +138,10 @@ describe('hasInstallConflict', () => {
 		expect(hasInstallConflict(['sv', 'migrate', '--no-install'])).toBe(false);
 	});
 });
+
+describe('migration argument', () => {
+	it('exits for an unknown migration', () => {
+		mockExit();
+		expect(() => migrate.parse(['banana'], { from: 'user' })).toThrow('exit 1');
+	});
+});

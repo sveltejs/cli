@@ -85,10 +85,16 @@ export const migrate = new Command('migrate')
 	.action((migrationName, options) => {
 		exitOnInstallConflict(process.argv);
 
-		let verifiedMigrationName: string | symbol | undefined = v.parse(
-			MigrationScheme,
-			migrationName
-		);
+		const result = v.safeParse(MigrationScheme, migrationName);
+		if (!result.success) {
+			const available = migrations.map((m) => m.id).join(', ');
+			common.errorAndExit(
+				`Unknown migration "${migrationName}". Available migrations: ${available}`
+			);
+			return;
+		}
+
+		let verifiedMigrationName: string | symbol | undefined = result.output;
 
 		const verifiedOptions = v.parse(OptionsSchema, options);
 
