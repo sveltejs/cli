@@ -88,13 +88,12 @@ export const migrate = new Command('migrate')
 		const result = v.safeParse(MigrationScheme, migrationName);
 		if (!result.success) {
 			const available = migrations.map((m) => m.id).join(', ');
-			common.errorAndExit(
-				`Unknown migration "${migrationName}". Available migrations: ${available}`
-			);
-			return;
+			p.log.warn(`Unknown migration "${migrationName}". Available migrations: ${available}`);
 		}
 
-		let verifiedMigrationName: string | symbol | undefined = result.output;
+		let verifiedMigrationName: string | symbol | undefined = result.success
+			? result.output
+			: undefined;
 
 		const verifiedOptions = v.parse(OptionsSchema, options);
 

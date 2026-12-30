@@ -1,4 +1,5 @@
 import process from 'node:process';
+import * as p from '@clack/prompts';
 import type { AstTypes, Comments } from '@sveltejs/sv-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasInstallConflict } from '../../core/package-manager.ts';
@@ -14,6 +15,11 @@ import {
 	normalizeTasksOption,
 	selectTasksFromArgs
 } from '../migrate.ts';
+
+vi.mock('@clack/prompts', async (importOriginal) => {
+	const actual = await importOriginal<typeof p>();
+	return { ...actual, autocomplete: vi.fn() };
+});
 
 const selectableTasks: TaskWithOptions[] = [
 	{
@@ -140,8 +146,11 @@ describe('hasInstallConflict', () => {
 });
 
 describe('migration argument', () => {
-	it('exits for an unknown migration', () => {
+	it('opens the picker for an unknown migration', async () => {
 		mockExit();
-		expect(() => migrate.parse(['banana'], { from: 'user' })).toThrow('exit 1');
+		Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+		vi.mocked(p.autocomplete).mockReturnValue(new Promise(() => {}));
+		migrate.parse(['banana', '--no-git-check'], { from: 'user' });
+		await vi.waitFor(() => expect(p.autocomplete).toHaveBeenCalled());
 	});
 });
