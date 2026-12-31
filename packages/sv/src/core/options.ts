@@ -21,6 +21,7 @@ export type SelectQuestion<Value> = {
 	type: 'select';
 	default: NoInfer<Value>;
 	options: Array<{ value: Value; label?: string; hint?: string }>;
+	searchable?: boolean;
 };
 
 export type MultiSelectQuestion<Value> = {

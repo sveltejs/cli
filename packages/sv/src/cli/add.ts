@@ -523,7 +523,8 @@ async function promptQuestionsForAddons(
 				answer = await p.confirm({ message, initialValue: question.default });
 			}
 			if (question.type === 'select') {
-				answer = await p.select({
+				const prompt = question.searchable ? p.autocomplete : p.select;
+				answer = await prompt({
 					message,
 					initialValue: question.default,
 					options: question.options
