@@ -19,7 +19,13 @@ export default defineMigrationTask({
 	run: ({ sv, cwd }) => {
 		const configSource = svelteConfig.find(cwd);
 
-		if (!configSource || configSource.kind === 'vite') return;
+		if (!configSource) return;
+		if (configSource.kind === 'vite') {
+			// svelteConfig.edit can scaffold an empty config over a computed Vite export.
+			// Here we only need to edit the arguments of existing plugin calls.
+			sv.file(configSource.path, transforms.script(migrateInlineOptions));
+			return;
+		}
 
 		const originalConfigObject = svelteConfig.read(cwd);
 		if (!originalConfigObject) return;
@@ -35,7 +41,7 @@ export default defineMigrationTask({
 		// delete the original config file, so that the we will use the vite config afterwards
 		sv.removeFile(configSource.path);
 
-		svelteConfig.edit({ sv, cwd }, ({ ast, override, comments }) => {
+		svelteConfig.edit({ sv, cwd }, ({ ast, config, override, comments }) => {
 			// The vite config is about to gain and reorder nodes. Bind its positional comments to
 			// their original nodes first so the printer cannot attach them to a new property.
 			const existingAttachments = collectComments(ast, comments);
@@ -112,20 +118,6 @@ export default defineMigrationTask({
 			}
 
 			for (const [key, value] of Object.entries(keyedConfig)) {
-				// Rendering error boundaries are always enabled in SvelteKit 3, and the old opt-in
-				// is rejected by its config validation. Drop it instead of moving it to vite.config.
-				// Tracing is also no longer experimental.
-				if (key === 'experimental' && value.type === 'ObjectExpression') {
-					js.object.removeProperty(value, { name: 'handleRenderingErrors' });
-					js.object.removeProperty(value, { name: 'instrumentation' });
-
-					const tracing = js.object.findProperty(value, { name: 'tracing' });
-					if (tracing) {
-						keyedConfig.tracing = tracing.value;
-						js.object.removeProperty(value, { name: 'tracing' });
-					}
-				}
-
 				// prerender.origin is removed in favor of paths.origin
 				if (key === 'prerender' && value.type === 'ObjectExpression') {
 					const originProp = js.object.findProperty(value, { name: 'origin' });
@@ -173,6 +165,7 @@ export default defineMigrationTask({
 			delete keyedConfig.preloadStrategy;
 
 			override(keyedConfig);
+			migrateExperimental(config);
 
 			// trusting all origins is generally not recommended, so flag the generated property for review.
 			// `override` builds the node, so we locate it afterwards to attach the leading comment
@@ -267,6 +260,51 @@ export default defineMigrationTask({
 		if (addedConfigLoader) sv.devDependency('@sveltejs/load-config', '^0.2.2');
 	}
 });
+
+function migrateInlineOptions({ ast }: { ast: AstTypes.Program }): false | void {
+	const names = js.imports
+		.bindings(ast, { from: '@sveltejs/kit/vite', name: 'sveltekit' })
+		.filter((binding) => !binding.isType)
+		.map((binding) => binding.local);
+	const shadowed = js.scope.findShadowedIdentifiers([ast], names);
+	let changed = false;
+	Walker.walk(ast as AstTypes.Node, null, {
+		CallExpression({ callee, arguments: [config] }, { next }) {
+			if (
+				callee.type === 'Identifier' &&
+				names.includes(callee.name) &&
+				!shadowed.has(callee) &&
+				config?.type === 'ObjectExpression' &&
+				migrateExperimental(config)
+			) {
+				changed = true;
+			}
+			next();
+		}
+	});
+	if (!changed) return false;
+}
+
+/** Kit 2 already supported inline Vite config, so migrate the final plugin options in either case. */
+function migrateExperimental(config: AstTypes.ObjectExpression): boolean {
+	const experimental = js.object.findProperty(config, { name: 'experimental' })?.value;
+	if (experimental?.type !== 'ObjectExpression') return false;
+
+	const before = experimental.properties.length;
+	for (const name of ['explicitEnvironmentVariables', 'handleRenderingErrors', 'instrumentation']) {
+		js.object.removeProperty(experimental, { name });
+	}
+
+	const tracing = js.object.findProperty(experimental, { name: 'tracing' });
+	if (tracing) {
+		js.object.removeProperty(experimental, { name: 'tracing' });
+		if (!js.object.findProperty(config, { name: 'tracing' })) config.properties.push(tracing);
+	}
+
+	if (experimental.properties.length === before) return false;
+	if (!experimental.properties.length) js.object.removeProperty(config, { name: 'experimental' });
+	return true;
+}
 
 type Pos = { line: number; column: number };
 const posKey = (p: Pos) => p.line * 1_000_000 + p.column;
