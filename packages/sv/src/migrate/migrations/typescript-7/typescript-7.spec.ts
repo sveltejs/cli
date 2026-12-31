@@ -1839,6 +1839,8 @@ describe('typescript-7 migration setup, collect, and partial runs', () => {
 				}),
 				'app/vite.config.ts':
 					"import { sveltekit as kit } from '@sveltejs/kit/vite'; export default { plugins: [kit()] };",
+				'lib/vite.config.ts':
+					"import { svelte } from '@sveltejs/vite-plugin-svelte'; export default { plugins: [svelte()] };",
 				'lib/svelte.config.js': 'export default {};',
 				'lib/package.json': JSON.stringify({ devDependencies: { svelte: '^5.60.0' } })
 			},

@@ -35,8 +35,11 @@ function isConfigFunction(node: AstTypes.Node): node is ConfigFunction {
 	);
 }
 
-/** Returns the object a config function returns, making it return one if it doesn't. */
-function returnedConfig(fn: ConfigFunction): AstTypes.ObjectExpression {
+/** Only synthesize a return value for edits, never for plugin discovery. */
+function returnedConfig(
+	fn: ConfigFunction,
+	create: boolean
+): AstTypes.ObjectExpression | undefined {
 	if (fn.body.type === 'BlockStatement') {
 		// Look for a return statement in the block: () => { return { ... }; }
 		const returnStatement = fn.body.body.find(
@@ -48,6 +51,7 @@ function returnedConfig(fn: ConfigFunction): AstTypes.ObjectExpression {
 			return returnStatement.argument;
 		}
 
+		if (!create) return;
 		// If no return statement with object found, create fallback object and add return statement
 		const configObject = object.create({});
 		const newReturnStatement: AstTypes.ReturnStatement = {
@@ -63,6 +67,7 @@ function returnedConfig(fn: ConfigFunction): AstTypes.ObjectExpression {
 		return fn.body;
 	}
 
+	if (!create) return;
 	// Arrow function doesn't return an object, create fallback and modify the function
 	const configObject = object.create({});
 	fn.body = configObject;
@@ -76,8 +81,9 @@ function exportDefaultConfig(
 		fallback?: { code: string; additional?: (ast: AstTypes.Program) => void };
 		ignoreWrapper: string[];
 	}
-): AstTypes.ObjectExpression {
+): AstTypes.ObjectExpression | undefined {
 	const { fallback, ignoreWrapper } = options;
+	if (!fallback && !ast.body.some((node) => node.type === 'ExportDefaultDeclaration')) return;
 
 	// Get or create the default export
 	let fallbackExpression: AstTypes.Expression;
@@ -93,11 +99,14 @@ function exportDefaultConfig(
 		options.fallback?.additional?.(ast);
 	}
 
-	// Handle TypeScript `satisfies` expressions
-	const rootObject = value.type === 'TSSatisfiesExpression' ? value.expression : value;
+	// Handle TypeScript `satisfies` and `as` expressions
+	const rootObject =
+		value.type === 'TSSatisfiesExpression' || value.type === 'TSAsExpression'
+			? value.expression
+			: value;
 
 	// Handle a config function without a wrapper: export default () => ({ ... })
-	if (isConfigFunction(rootObject)) return returnedConfig(rootObject);
+	if (isConfigFunction(rootObject)) return returnedConfig(rootObject, !!fallback);
 
 	// Handle wrapper functions (e.g., defineConfig({})) if ignoreWrapper is specified
 	let configObject: AstTypes.ObjectExpression;
@@ -122,19 +131,21 @@ function exportDefaultConfig(
 
 	// Main logic: handle the wrapper function call
 	// For wrapper function calls like defineConfig({}) or defineConfig(() => { return {}; })
-	const firstArg = functions.getArgument<AstTypes.Expression>(rootObject as any, {
+	if (!fallback && !rootObject.arguments.length) return;
+	const firstArg = functions.getArgument<AstTypes.Expression>(rootObject, {
 		index: 0,
 		fallback: object.create({})
 	});
 
 	if (isConfigFunction(firstArg)) {
 		// Function argument: defineConfig(() => ({ ... })) or defineConfig(() => { return { ... }; })
-		configObject = returnedConfig(firstArg);
+		return returnedConfig(firstArg, !!fallback);
 	} else if (firstArg.type === 'ObjectExpression') {
 		// Direct object argument: defineConfig({ ... })
 		configObject = firstArg;
 	} else {
 		// Fallback case - create a new object
+		if (!fallback) return;
 		configObject = object.create({});
 	}
 
@@ -208,6 +219,17 @@ export function configProperty<T extends AstTypes.Expression | AstTypes.Identifi
 	return value;
 }
 
+/** Look up the exported config without creating or changing it. */
+export function findConfig(ast: AstTypes.Program): AstTypes.ObjectExpression | undefined {
+	try {
+		const config = exportDefaultConfig(ast, { ignoreWrapper: ['defineConfig'] });
+		if (config?.type === 'ObjectExpression') return config;
+	} catch {
+		// The default export may reference a config imported from another file.
+		return undefined;
+	}
+}
+
 export const getConfig = (ast: AstTypes.Program): AstTypes.ObjectExpression => {
 	return exportDefaultConfig(ast, {
 		fallback: {
@@ -215,5 +237,5 @@ export const getConfig = (ast: AstTypes.Program): AstTypes.ObjectExpression => {
 			additional: (ast) => imports.addNamed(ast, { imports: ['defineConfig'], from: 'vite' })
 		},
 		ignoreWrapper: ['defineConfig']
-	});
+	})!;
 };

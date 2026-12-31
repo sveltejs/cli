@@ -10,9 +10,10 @@ import type { TaskRunOptions } from './index.ts';
 export function isKitProject(cwd: string, pkg: Package): boolean {
 	if (pkg.dependencies?.['@sveltejs/kit'] || pkg.devDependencies?.['@sveltejs/kit']) return true;
 	// Only look for the Kit plugin: a plain svelte.config.js can coexist with vite.config.js.
-	return !!svelteConfig.find((file) =>
+	const location = svelteConfig.find((file) =>
 		file.startsWith('vite.config.') ? loadFile(cwd, file) : null
 	);
+	return location !== null && !location.standalone;
 }
 
 /** Override outdated inherited versions locally, leaving the workspace root alone. */

@@ -1,5 +1,6 @@
 import {
 	js,
+	loadFile,
 	parse,
 	svelteConfig,
 	transforms,
@@ -32,7 +33,17 @@ export default defineMigrationTask({
 			);
 		}
 
-		// delete the original config file, so that the we will use the vite config afterwards
+		// Before deleting the source, check the target is editable and can receive Kit options.
+		const target = svelteConfig.read((file) =>
+			file.startsWith('vite.config.') ? loadFile(cwd, file) : null
+		)?.location;
+		if (target?.standalone) {
+			throw new Error(
+				`Cannot migrate '${configSource.path}': '${target.path}' uses the standalone \`svelte()\` plugin. Switch to \`sveltekit()\` before migrating Kit options.`
+			);
+		}
+
+		// Delete the original config so the following edit targets the Vite config.
 		sv.removeFile(configSource.path);
 
 		svelteConfig.edit({ sv, cwd }, ({ ast, override, comments }) => {

@@ -1,7 +1,9 @@
 import * as Walker from 'zimmerframe';
+import type { SvelteConfigLocation } from '../../svelte-config.ts';
 import type { AstTypes } from '../index.ts';
 import * as array from './array.ts';
 import * as exports from './exports.ts';
+import * as functions from './function.ts';
 import * as imports from './imports.ts';
 import * as object from './object.ts';
 import * as vite from './vite.ts';
@@ -9,9 +11,9 @@ import * as vite from './vite.ts';
 /**
  * Where the svelte/kit config lives:
  * - `svelte`: a `svelte.config.{js,ts}` with `export default { ...svelteOptions, kit: { ...kitOptions } }`
- * - `vite`: a `vite.config.{js,ts}` with the config passed to `sveltekit({ ...svelteOptions, ...kitOptions })`
+ * - `vite`: a Vite config with the config passed to `sveltekit(...)` or standalone `svelte(...)`
  *
- * In the `vite` shape kit options are flattened onto the same object as the svelte options
+ * In the `sveltekit()` shape kit options are flattened onto the same object as the svelte options
  * (it accepts `KitConfig & SvelteConfig`), which is why `config` and `kit` point at the same
  * object expression there.
  */
@@ -28,19 +30,11 @@ export function hasDefaultExport(ast: AstTypes.Program): boolean {
  * Returns `'sveltekit'` when no such import is found.
  */
 function sveltekitLocalName(ast: AstTypes.Program): string {
-	for (const node of ast.body) {
-		if (node.type !== 'ImportDeclaration' || node.source.value !== '@sveltejs/kit/vite') continue;
-		for (const spec of node.specifiers ?? []) {
-			if (
-				spec.type === 'ImportSpecifier' &&
-				spec.imported.type === 'Identifier' &&
-				spec.imported.name === 'sveltekit'
-			) {
-				return spec.local.name;
-			}
-		}
-	}
-	return 'sveltekit';
+	return (
+		imports
+			.bindings(ast, { from: '@sveltejs/kit/vite', name: 'sveltekit' })
+			.find((binding) => !binding.isType)?.local ?? 'sveltekit'
+	);
 }
 
 function findNamedCall(root: AstTypes.Node, name: string): AstTypes.CallExpression | undefined {
@@ -54,9 +48,13 @@ function findNamedCall(root: AstTypes.Node, name: string): AstTypes.CallExpressi
 	return call;
 }
 
-/** Finds the `sveltekit(...)` plugin call anywhere in the program (used to detect a `vite.config` config). */
-export function findSveltekitCall(ast: AstTypes.Program): AstTypes.CallExpression | undefined {
-	return findNamedCall(ast as AstTypes.Node, sveltekitLocalName(ast));
+/** Look outside the exported plugins only if no other plugin already identified the config. */
+export function findSveltekitCall(
+	ast: AstTypes.Program,
+	pluginsOnly = false
+): AstTypes.CallExpression | undefined {
+	const name = sveltekitLocalName(ast);
+	return pluginsOnly ? findPluginCall(ast, name) : findNamedCall(ast as AstTypes.Node, name);
 }
 
 /** Unwraps `... satisfies T` / `... as T` and asserts the result is an object literal. */
@@ -66,37 +64,30 @@ function asObjectExpression(value: AstTypes.Expression): AstTypes.ObjectExpressi
 		node = node.expression;
 	}
 	if (node.type !== 'ObjectExpression') {
-		throw new Error(
-			'Expected the svelte config default export to be an object literal (e.g. `export default { ... }`)'
-		);
+		throw new Error('Expected the svelte config to be an object literal');
 	}
 	return node;
 }
 
-/**
- * Returns (creating if needed) the object argument passed to `sveltekit(...)`.
- *
- * Reuses `vite.getConfig` so `defineConfig(...)` wrappers, arrow-function configs and
- * `satisfies`/`as` are handled, and scopes the lookup to the config's `plugins` array so the
- * real plugin call is edited rather than a stray `sveltekit()` elsewhere in the file.
- */
-function sveltekitArg(ast: AstTypes.Program): AstTypes.ObjectExpression {
-	const name = sveltekitLocalName(ast);
+/** Prefer calls in the exported plugins over stray calls elsewhere in the file. */
+function findPluginCall(ast: AstTypes.Program, name: string): AstTypes.CallExpression | undefined {
+	const config = vite.findConfig(ast);
+	if (!config || !object.findProperty(config, { name: 'plugins' })) return;
+	const plugins = vite.configProperty(ast, config, { name: 'plugins', fallback: array.create() });
+	if (plugins?.type === 'ArrayExpression') return findNamedCall(plugins, name);
+}
 
-	const viteConfig = vite.getConfig(ast);
-	const plugins = object.findProperty(viteConfig, { name: 'plugins' })
-		? vite.configProperty(ast, viteConfig, {
-				name: 'plugins',
-				fallback: array.create()
-			})
-		: undefined;
+/** Unlike `sveltekit`, `svelte` is too generic to match without a value import. */
+export function findStandaloneCall(ast: AstTypes.Program): AstTypes.CallExpression | undefined {
+	const binding = imports
+		.bindings(ast, { from: '@sveltejs/vite-plugin-svelte', name: 'svelte' })
+		.find((binding) => !binding.isType);
+	if (binding) return findPluginCall(ast, binding.local);
+}
 
-	let call: AstTypes.CallExpression | undefined;
-	if (plugins?.type === 'ArrayExpression') {
-		for (const plugin of plugins.elements) {
-			if (plugin) call ??= findNamedCall(plugin as AstTypes.Node, name);
-		}
-	}
+/** Find the Kit plugin, scaffolding one only on the fallback path from `edit`. */
+function getSveltekitCall(ast: AstTypes.Program): AstTypes.CallExpression {
+	let call = findSveltekitCall(ast, true);
 	// fall back to a broad search (e.g. plugins assembled via a variable or spread)
 	call ??= findSveltekitCall(ast);
 	// no call at all: scaffold one (the empty-`vite.config.js` fallback path from `edit`)
@@ -109,39 +100,42 @@ function sveltekitArg(ast: AstTypes.Program): AstTypes.ObjectExpression {
 		throw new Error('Unable to find a `sveltekit()` plugin call in the vite config');
 	}
 
-	let arg = call.arguments[0] as AstTypes.Expression | undefined;
-	if (!arg || arg.type !== 'ObjectExpression') {
-		arg = object.create({});
-		call.arguments[0] = arg;
-	}
-	return arg as AstTypes.ObjectExpression;
+	return call;
 }
 
 /**
  * Resolves the svelte-level config object (the "root"):
  * - `svelte`: the default-exported object (created on demand if missing).
- * - `vite`: the object passed to `sveltekit(...)`.
+ * - `vite`: the object passed to `sveltekit(...)` or `svelte(...)`.
  */
 export function getConfigRoot(
 	ast: AstTypes.Program,
-	kind: SvelteConfigKind
+	location: SvelteConfigLocation
 ): AstTypes.ObjectExpression {
-	if (kind === 'svelte') {
+	if (location.kind === 'svelte') {
 		const { value } = exports.createDefault(ast, { fallback: object.create({}) });
 		return asObjectExpression(value);
 	}
-	return sveltekitArg(ast);
+	const call = location.standalone ? findStandaloneCall(ast) : getSveltekitCall(ast);
+	if (!call) throw new Error('Unable to find a `svelte()` plugin call in the vite config');
+	const arg = functions.getArgument<AstTypes.Expression>(call, {
+		index: 0,
+		fallback: object.create({})
+	});
+	return asObjectExpression(arg);
 }
 
 /**
  * Resolves the kit-level config object from the root (created on demand if missing):
  * - `svelte`: the nested `kit` object.
- * - `vite`: the root itself (kit options are flattened onto the `sveltekit()` argument).
+ * - `vite`: the root for `sveltekit()` and an empty object for `svelte()`.
  */
 export function getKitObject(
 	root: AstTypes.ObjectExpression,
-	kind: SvelteConfigKind
+	location: SvelteConfigLocation
 ): AstTypes.ObjectExpression {
-	if (kind === 'vite') return root;
+	// A standalone plugin has no Kit options. Never attach a `kit` property to it.
+	if (location.standalone) return object.create({});
+	if (location.kind === 'vite') return root;
 	return object.property(root, { name: 'kit', fallback: object.create({}) });
 }
