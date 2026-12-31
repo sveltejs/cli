@@ -1,0 +1,8 @@
+{
+	"name": "use-test",
+	"private": true,
+	"devDependencies": {
+		"@sveltejs/kit": "^3.5.3",
+		"svelte": "^5.29.0"
+	}
+}

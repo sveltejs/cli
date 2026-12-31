@@ -33,6 +33,7 @@ import { legacyMigrations } from '../migrate/migrations/legacy-migrations/index.
 import package4 from '../migrate/migrations/package-4/index.ts';
 import kit3 from '../migrate/migrations/sveltekit-3/index.ts';
 import typescript7 from '../migrate/migrations/typescript-7/index.ts';
+import useDirectives from '../migrate/migrations/use/index.ts';
 import { catalogConfirmation, updateCatalogsOption } from './catalogs.ts';
 
 // TODO: support historic migrations from `svelte-migrate` by handing over to `svelte-migrate`
@@ -41,6 +42,7 @@ const migrations = [
 	appState,
 	classDirectives,
 	constTags,
+	useDirectives,
 	typescript7,
 	package4,
 	...legacyMigrations

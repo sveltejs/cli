@@ -6,7 +6,10 @@ import {
 	isVersionUnsupportedBelow,
 	loadPackageJson,
 	minVersion,
-	type AgentName
+	Walker,
+	type AgentName,
+	type AstTypes,
+	type SvelteAst
 } from '@sveltejs/sv-utils';
 import * as find from 'empathic/find';
 import { readCatalog } from '../../core/catalogs.ts';
@@ -50,10 +53,19 @@ export async function getSvelteVersion({ cwd, pkg, dependencyVersion }: Migratio
 
 /** Check the full peer range independently of the version used for development. */
 function sveltePeerRange(pkg: PackageJSON, cwd: string, packageManager: AgentName) {
-	const peer = pkg.peerDependencies?.svelte;
-	if (!peer?.startsWith('catalog:')) return peer;
+	return resolveRange(cwd, packageManager, 'svelte', pkg.peerDependencies?.svelte);
+}
+
+/** Unlike dependencyVersion, keep the full range and any workspace: prefix. */
+export function resolveRange(
+	cwd: string,
+	packageManager: AgentName,
+	name: string,
+	range: string | undefined
+) {
+	if (!range?.startsWith('catalog:')) return range;
 	const root = findWorkspaceRoot(cwd, packageManager);
-	return readCatalog(cwd, root, packageManager).get('svelte', peer).range;
+	return readCatalog(cwd, root, packageManager).get(name, range).range;
 }
 
 function isSvelteBelow(range: string, minimum: string) {
@@ -121,4 +133,35 @@ export function migrateSvelteFiles(
 			`Review peerDependencies.svelte in package.json: migrated components require Svelte ${version} or newer.`
 		);
 	}
+}
+
+const RUNES = new Set([
+	'$state',
+	'$derived',
+	'$props',
+	'$bindable',
+	'$effect',
+	'$inspect',
+	'$host'
+]);
+
+/** Whether the compiler would infer runes mode, which it does for components that use runes. */
+export function usesRunes(ast: SvelteAst.Root): boolean {
+	let found = false;
+
+	Walker.walk(ast as unknown as AstTypes.Node, null, {
+		CallExpression(node, { next, stop }) {
+			// `$state(...)` or `$derived.by(...)`. Anything else, like `$state.count`, is a store
+			const callee = node.callee.type === 'MemberExpression' ? node.callee.object : node.callee;
+
+			if (callee.type === 'Identifier' && RUNES.has(callee.name)) {
+				found = true;
+				stop();
+			} else {
+				next();
+			}
+		}
+	});
+
+	return found;
 }
