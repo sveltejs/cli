@@ -652,7 +652,7 @@ function annotateTsMatchFunction(entry: ExportEntry | undefined): boolean {
 	return true;
 }
 
-function findExports(
+export function findExports(
 	ast: AstTypes.Program,
 	isTsFile: boolean,
 	existingComments: readonly SvelteAst.JSComment[]
