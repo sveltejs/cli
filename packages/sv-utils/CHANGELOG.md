@@ -1,5 +1,11 @@
 # @sveltejs/sv-utils
 
+## 1.3.1
+
+### Patch Changes
+
+- perf(sv-utils): reduce bundle size by updating svelte ([#1636](https://github.com/sveltejs/cli/pull/1636))
+
 ## 1.3.0
 
 ### Minor Changes

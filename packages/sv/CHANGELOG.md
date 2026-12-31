@@ -1,5 +1,17 @@
 # sv
 
+## 1.13.0
+
+### Minor Changes
+
+- feat(migrate): package-4 migration ([#1602](https://github.com/sveltejs/cli/pull/1602))
+
+### Patch Changes
+
+- chore(deps): update scaffolded dependencies, including `@sveltejs/adapter-auto` to `^10.0.0` ([#1611](https://github.com/sveltejs/cli/pull/1611))
+- Updated dependencies [[`f54d60b`](https://github.com/sveltejs/cli/commit/f54d60be48398cfcdf722acb22d5a6da87636afd)]:
+  - @sveltejs/sv-utils@1.3.1
+
 ## 1.12.1
 
 ### Patch Changes
