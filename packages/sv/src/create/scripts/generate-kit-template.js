@@ -204,6 +204,23 @@ export async function generate_kit_template(dist) {
 			}
 		}
 
+		// overlay files replace their counterparts under adapter-static so they get their own manifests
+		const overlay = `.adapter-static${path.sep}`;
+		for (const lang of /** @type {LanguageType[]} */ (['typescript', 'checkjs', 'none'])) {
+			const files = types[lang].filter((file) => file.name.startsWith(overlay));
+			if (files.length === 0) continue;
+
+			types[lang] = types[lang].filter((file) => !files.includes(file));
+			fs.writeFileSync(
+				path.join(dir, `adapter-static.types=${lang}.json`),
+				JSON.stringify(
+					files.map((file) => ({ ...file, name: file.name.slice(overlay.length) })),
+					null,
+					'\t'
+				)
+			);
+		}
+
 		fs.copyFileSync(meta_file, path.join(dir, 'meta.json'));
 		fs.writeFileSync(
 			path.join(dir, 'files.types=typescript.json'),
