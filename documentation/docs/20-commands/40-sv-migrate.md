@@ -22,7 +22,7 @@ npx sv migrate [migration]
 
 For task-based migrations, `sv migrate` shows the migration tasks before applying them. Prerequisite tasks always run, and the remaining tasks can be selected interactively or with `--tasks`.
 
-To make migration changes easier to review, run one selectable task at a time and commit the result before starting the next one. The task system is intended to create focused commits, not independent migration paths. Do not expect a project to work after running only a few tasks. Most projects need all applicable tasks before the migration is complete.
+To make migration changes easier to review, run one task at a time. The task system is intended to create focused commits, not independent migration paths. All tasks should be run to complete the migration.
 
 After a successful task-based migration, `sv` will prompt to install updated dependencies and runs the repo's (or monorepo's) `format` or `fmt` script when one exists. Some transformations leave `@migration-task` comments where manual work is required; search the project for that exact marker before considering the migration complete.
 

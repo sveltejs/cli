@@ -307,7 +307,18 @@ export function withOptionDefaults(
 ): OptionValues<any> {
 	const options = { ...values };
 	for (const [id, question] of Object.entries(addon.options)) {
-		if (question.condition?.(options) !== false) options[id] ??= question.default;
+		// include if `condition` is met
+		if (question.condition?.(options) === false) continue;
+		options[id] ??= question.default;
+
+		// include if disabled values are also initial values, mirroring `clack`
+		if (question.type !== 'multiselect') continue;
+		const current = options[id];
+		if (!Array.isArray(current)) continue;
+		const locked = question.options
+			.filter((option) => option.disabled && question.default.includes(option.value))
+			.map((option) => option.value);
+		if (locked.length > 0) options[id] = Array.from(new Set([...current, ...locked]));
 	}
 	return options;
 }
@@ -387,14 +398,7 @@ async function runAddon({
 }: RunAddon) {
 	let modifiedFiles = new Set<string>();
 
-	// apply default addon options
-	const options: OptionValues<any> = { ...workspaceOptions };
-	for (const [id, question] of Object.entries(addon.options)) {
-		// we'll only apply defaults to options that don't explicitly fail their conditions
-		if (question.condition?.(options) !== false) {
-			options[id] ??= question.default;
-		}
-	}
+	const options = withOptionDefaults(addon, workspaceOptions);
 
 	const { sv, finalize } = prepareSvApi(workspace, {
 		confirmCatalogUpdates,

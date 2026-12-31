@@ -77,12 +77,16 @@ describe('selectTasks', () => {
 	});
 
 	it('accepts prerequisite task ids without selecting them again', () => {
-		const prerequisites = [{ ...selectableTasks[0], prerequisite: true }];
-		const selectable = [selectableTasks[1]];
-		expect(selectTasksFromArgs(['svelte-config'], selectable, prerequisites)).toEqual([]);
-		expect(selectTasksFromArgs(['svelte-config', 'env-vars'], selectable, prerequisites)).toEqual(
-			selectable
-		);
+		const allTasks = [{ ...selectableTasks[0], prerequisite: true }, selectableTasks[1]];
+		expect(selectTasksFromArgs(['svelte-config'], allTasks)).toEqual([]);
+		expect(selectTasksFromArgs(['svelte-config', 'env-vars'], allTasks)).toEqual([
+			selectableTasks[1]
+		]);
+	});
+
+	it('excludes prerequisite tasks from all', () => {
+		const allTasks = [{ ...selectableTasks[0], prerequisite: true }, selectableTasks[1]];
+		expect(selectTasksFromArgs(['all'], allTasks)).toEqual([selectableTasks[1]]);
 	});
 
 	it('exits when all is combined with a task', () => {
