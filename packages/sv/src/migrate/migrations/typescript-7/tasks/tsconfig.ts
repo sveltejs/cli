@@ -1,10 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse, transforms } from '@sveltejs/sv-utils';
+import { log } from '@clack/prompts';
+import { KIT3_TSCONFIG, parse, transforms } from '@sveltejs/sv-utils';
+import * as find from 'empathic/find';
+import * as resolve from 'empathic/resolve';
+import { parseImportPath } from '../../../../core/npm-registry.ts';
 import { defineMigrationTask } from '../../../index.ts';
 import { workspaceSourceGlobs } from '../workspace.ts';
 
 const CONTENT_MAPPER_PACKAGE = '@sveltejs/ts-content-mapper';
+const STRICT_CONDITION = 'svelte-strict';
 
 type ContentMapperEntry = {
 	package?: string;
@@ -19,6 +24,7 @@ type TypeConfig = {
 	include?: string[];
 	references?: Array<{ path?: string }>;
 	contentMappers?: ContentMapperEntry[];
+	compilerOptions?: { customConditions?: string[] | null };
 	[key: string]: unknown;
 };
 
@@ -26,32 +32,40 @@ export default defineMigrationTask({
 	id: 'tsconfig',
 	description: 'Register @sveltejs/ts-content-mapper in tsconfig.json / jsconfig.json',
 	run: ({ sv, cwd, file, directory, dependencyVersion, packageManager }) => {
-		const targetConfigs = configsNeedingMapper(file.typeConfig);
-		if (targetConfigs.length === 0) return;
-
-		const hasTsrs = Boolean(dependencyVersion('tsrs'));
-		// Workspace globs use real paths. Use the same base for the app and configs when
-		// the project is reached through a symlink (e.g. /var -> /private/var on macOS).
-		const sourceGlobs = [
-			path.resolve(fs.realpathSync(cwd), directory.src.replaceAll('\\', '/'), '**/*'),
-			...workspaceSourceGlobs(cwd, packageManager)
-		];
-
-		for (const configPath of targetConfigs) {
-			const configDir = fs.realpathSync(path.dirname(configPath));
-			const include = sourceGlobs.map((glob) =>
-				path.relative(configDir, glob).replaceAll('\\', '/')
-			);
+		let sourceGlobs: string[] | undefined;
+		for (const config of resolveTargetConfigs(file.typeConfig)) {
+			const { configPath, hasMapper, customConditions, unresolvedBase } = config;
+			const needsCondition = !customConditions?.includes(STRICT_CONDITION);
+			if (hasMapper && !needsCondition) continue;
+			if (needsCondition && unresolvedBase) {
+				log.warn(
+					`Could not read ${unresolvedBase}. Check ${path.relative(cwd, configPath)} for any customConditions that should be preserved from that config.`
+				);
+			}
 
 			sv.file(
 				// `typeConfig` is resolved by walking up from `cwd`, so it can sit outside the project
 				path.relative(cwd, configPath),
 				transforms.json<TypeConfig>(({ data }) => {
-					if (containsSvelteContentMapper(data.contentMappers)) return false;
+					if (needsCondition) {
+						data.compilerOptions ??= {};
+						data.compilerOptions.customConditions = [...(customConditions ?? []), STRICT_CONDITION];
+					}
+					if (hasMapper || containsSvelteContentMapper(data.contentMappers)) return;
 
+					// Workspace globs use real paths. Use the same base for the app and configs when
+					// the project is reached through a symlink (e.g. /var -> /private/var on macOS).
+					sourceGlobs ??= [
+						path.resolve(fs.realpathSync(cwd), directory.src.replaceAll('\\', '/'), '**/*'),
+						...workspaceSourceGlobs(cwd, packageManager)
+					];
+					const configDir = fs.realpathSync(path.dirname(configPath));
+					const include = sourceGlobs.map((glob) =>
+						path.relative(configDir, glob).replaceAll('\\', '/')
+					);
 					const entry: ContentMapperEntry = {
 						package: CONTENT_MAPPER_PACKAGE,
-						...(hasTsrs ? { extensions: ['.svelte'] } : {}),
+						...(dependencyVersion('tsrs') ? { extensions: ['.svelte'] } : {}),
 						include
 					};
 
@@ -72,13 +86,13 @@ export default defineMigrationTask({
  * app config(s) rather than the empty root config.
  */
 export function configsNeedingMapper(rootConfigPath: string | undefined): string[] {
-	if (!rootConfigPath) return [];
-	return resolveTargetConfigs(rootConfigPath).filter(
-		(configPath) => !hasSvelteContentMapper(configPath)
-	);
+	return resolveTargetConfigs(rootConfigPath)
+		.filter((config) => !config.hasMapper)
+		.map((config) => config.configPath);
 }
 
-function resolveTargetConfigs(rootConfigPath: string): string[] {
+function resolveTargetConfigs(rootConfigPath: string | undefined) {
+	if (!rootConfigPath) return [];
 	const data = readJsonConfig(rootConfigPath);
 	if (!data) return [];
 
@@ -88,39 +102,29 @@ function resolveTargetConfigs(rootConfigPath: string): string[] {
 		Array.isArray(data.references) &&
 		data.references.length > 0;
 
-	if (!isSolutionRoot) return [rootConfigPath];
+	if (!isSolutionRoot) return [resolveConfig(rootConfigPath, data)];
 
-	const referencedPaths = data
-		.references!.map((ref) =>
-			typeof ref?.path === 'string' ? resolveReferencePath(rootConfigPath, ref.path) : undefined
-		)
-		.filter((refPath): refPath is string => Boolean(refPath));
-
-	if (referencedPaths.length === 0) return [];
-
-	// If any referenced config already sets up the Svelte content mapper, nothing to add.
-	if (referencedPaths.some((refPath) => hasSvelteContentMapper(refPath))) {
-		return [];
-	}
-
-	const appConfigs = referencedPaths.filter((refPath) => {
-		const refData = readJsonConfig(refPath);
-		if (!refData) return false;
-		if (
-			Array.isArray(refData.include) &&
-			refData.include.some(
-				(pattern) => pattern.includes('.svelte') || /(?:^|\/)src(?:\/|$)/.test(pattern)
-			)
-		) {
-			return true;
-		}
-		return false;
+	const references = data.references!.flatMap((ref) => {
+		if (typeof ref?.path !== 'string') return [];
+		const configPath = resolveReferencePath(rootConfigPath, ref.path);
+		if (!configPath) return [];
+		const config = readJsonConfig(configPath);
+		return config ? [resolveConfig(configPath, config)] : [];
 	});
 
+	// Respect existing mapper placement, but still update the conditions on those configs.
+	const mapped = references.filter((ref) => ref.hasMapper);
+	if (mapped.length > 0) return mapped;
+
+	const appConfigs = references.filter(
+		({ include }) =>
+			Array.isArray(include) &&
+			include.some((pattern) => pattern.includes('.svelte') || /(?:^|\/)src(?:\/|$)/.test(pattern))
+	);
 	if (appConfigs.length > 0) return appConfigs;
 
-	const namedApp = referencedPaths.find((refPath) =>
-		/^(?:ts|js)config\.app\.json$/.test(path.basename(refPath))
+	const namedApp = references.find(({ configPath }) =>
+		/^(?:ts|js)config\.app\.json$/.test(path.basename(configPath))
 	);
 	return namedApp ? [namedApp] : [];
 }
@@ -138,27 +142,70 @@ function resolveReferencePath(fromConfigPath: string, refPath: string): string |
 	return undefined;
 }
 
-function hasSvelteContentMapper(configPath: string, visited = new Set<string>()): boolean {
-	const key = path.resolve(configPath);
-	if (visited.has(key)) return false;
-	visited.add(key);
+function resolveBasePath(configPath: string, base: string) {
+	base = base.replaceAll('\\', '/');
+	if (base.startsWith('.') || path.isAbsolute(base)) return resolveReferencePath(configPath, base);
 
-	const data = readJsonConfig(key);
-	if (!data) return false;
-
-	if (containsSvelteContentMapper(data.contentMappers)) return true;
-
-	// If this config explicitly defines `contentMappers` without our mapper, it overrides any parent.
-	if (Object.prototype.hasOwnProperty.call(data, 'contentMappers')) return false;
-
-	const bases = Array.isArray(data.extends) ? data.extends : data.extends ? [data.extends] : [];
-	for (const base of bases) {
-		if (typeof base !== 'string' || !base.startsWith('.')) continue;
-		const basePath = resolveReferencePath(key, base);
-		if (basePath && hasSvelteContentMapper(basePath, visited)) return true;
+	// TypeScript looks for JSON configs, not a package's runtime `main` entry.
+	const cwd = path.dirname(configPath);
+	const { packageName } = parseImportPath(base);
+	const manifest = find.file(`node_modules/${packageName}/package.json`, { cwd });
+	if (manifest) {
+		const pkg = readJsonConfig<{ tsconfig?: string; exports?: Record<string, unknown> }>(manifest);
+		const subpath = '.' + base.slice(packageName.length);
+		if (pkg?.exports) {
+			const entry = pkg.exports[subpath] ?? (subpath === '.' ? pkg.exports : undefined);
+			if (
+				entry &&
+				typeof entry === 'object' &&
+				'types' in entry &&
+				typeof entry.types === 'string' &&
+				entry.types.endsWith('.json')
+			) {
+				return resolveReferencePath(manifest, entry.types);
+			}
+			const resolved = resolve.from(cwd, base, true);
+			return resolved?.endsWith('.json') ? resolved : undefined;
+		}
+		if (subpath === '.' && typeof pkg?.tsconfig === 'string') {
+			return resolveReferencePath(manifest, pkg.tsconfig);
+		}
 	}
 
-	return false;
+	// Also covers SvelteKit's generated node_modules/$app/tsconfig.json.
+	const file = `node_modules/${base}`;
+	return find.any([file, `${file}.json`, `${file}/tsconfig.json`], { cwd, type: 'file' });
+}
+
+function resolveConfig(configPath: string, data: TypeConfig) {
+	const visited = new Set<string>();
+	let hasMapper: boolean | undefined;
+	let customConditions: string[] | undefined;
+	let unresolvedBase: string | undefined;
+
+	// Both arrays replace inherited values independently. Visit the highest precedence
+	// config first: local options win, then the last base in an `extends` array.
+	function visit(file: string, config: TypeConfig) {
+		visited.add(file);
+		if (config.contentMappers !== undefined) {
+			hasMapper ??= containsSvelteContentMapper(config.contentMappers);
+		}
+		const conditions = config.compilerOptions?.customConditions;
+		if (conditions !== undefined) customConditions ??= conditions ?? [];
+		const bases = Array.isArray(config.extends) ? config.extends : [config.extends];
+		for (const base of bases.toReversed()) {
+			if (hasMapper !== undefined && customConditions) break;
+			if (typeof base !== 'string') continue;
+			const basePath = resolveBasePath(file, base);
+			if (basePath && visited.has(basePath)) continue;
+			const parent = basePath && readJsonConfig(basePath);
+			if (basePath && parent) visit(basePath, parent);
+			else if (!customConditions && base !== KIT3_TSCONFIG) unresolvedBase ??= base;
+		}
+	}
+
+	visit(configPath, data);
+	return { configPath, include: data.include, hasMapper, customConditions, unresolvedBase };
 }
 
 function containsSvelteContentMapper(mappers: unknown): boolean {
@@ -173,10 +220,10 @@ function containsSvelteContentMapper(mappers: unknown): boolean {
 	);
 }
 
-function readJsonConfig(filePath: string): TypeConfig | undefined {
+function readJsonConfig<T = TypeConfig>(filePath: string): T | undefined {
 	try {
 		const content = fs.readFileSync(filePath, 'utf8');
-		return parse.json(content).data as TypeConfig;
+		return parse.json(content).data as T;
 	} catch {
 		return undefined;
 	}
