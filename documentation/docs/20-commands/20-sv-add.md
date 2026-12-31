@@ -83,8 +83,10 @@ Official add-ons are developed and maintained in the [Svelte CLI repository](htt
 
 Community add-ons are npm packages published by the community. Look out for add-ons from your favourite libraries and tools. Many developers are building `sv` add-ons to make their integrations a one-liner. You can find them on [npmx](https://www.npmx.dev/search?q=keyword:sv-add) by searching for the keyword: `sv-add`.
 
+To search from your project, run `npx sv add` without arguments. Use the arrow keys to highlight `[community]`, press Space to select it, then press Enter. Type part of a package name or description to filter the list. Check the package and version before confirming a download.
+
 ```sh
-# Install a community addon-on
+# Install a community add-on
 npx sv add my-addon
 
 # Also works with org names

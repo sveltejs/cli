@@ -254,7 +254,9 @@ Your add-on must have `sv` as a peer dependency. Any `dependencies` declared wil
 
 ### Get listed in the CLI
 
-`sv add` and `sv create` let users pick community add-ons from a searchable list, sorted by weekly downloads. Your add-on is listed when it has the `sv-add` keyword, is not deprecated, and has an `sv` peer dependency whose lowest version has the same major as the user's `sv` (`^0.13.0 || ^1.0.0` counts as `0`). The CLI fetches the list from npm at runtime, so a new add-on can appear once npm's search index includes it, without waiting for an `sv` release.
+`sv add` and `sv create` let users [search for community add-ons](sv-add#Community-add-ons), sorted by weekly downloads. Add the `sv-add` keyword to your package. The CLI fetches the list from npm at runtime, so your add-on can appear once npm indexes it, without waiting for an `sv` release.
+
+The CLI checks the `sv` peer dependency after the user selects an add-on. It rejects packages that omit this dependency and warns if the major versions differ. For example, `^0.13.0 || ^1.0.0` counts as `0.13.0` for this check, so users running `sv` 1.x see a warning.
 
 ### Package names
 
