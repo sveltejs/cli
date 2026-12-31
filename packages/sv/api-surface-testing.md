@@ -4,13 +4,7 @@
 
 ```ts
 // Identical to `sv`, see its api-surface: ADDON_IDS, AdapterId, Addon, AddonById, AddonId, AddonMap, AddonOptions, AiToolsOptions, BaseQuestion, BetterAuthOptions, BooleanQuestion, Database, DevtoolsOptions, DrizzleOptions, ExperimentalOptions, FileEdit, FileEditMultiple, MaybePromise, MdsvexOptions, MdsvexPlugin, MultiSelectQuestion, NoOptions, NumberQuestion, OfficialAddonId, OfficialAddonOptions, OfficialAddons, OptionDefinition, OptionMap, OptionValues, ParaglideOptions, PlaywrightOptions, Question, QuestionFor, SelectQuestion, SetupOptions, StringQuestion, SvApi, SveltekitAdapterOptions, TailwindcssOptions, VitestOptions, Workspace, WorkspaceOptions, adapters, plugins
-export type ProjectVariant = 'kit-js' | 'kit-ts' | 'vite-js' | 'vite-ts';
-export declare const variants: ProjectVariant[];
-export type CreateProject = (options: {
-	testId: string;
-	variant: ProjectVariant;
-	clean?: boolean;
-}) => string;
+export {};
 declare module 'vitest' {
 	interface ProvidedContext {
 		testDir: string;
@@ -18,19 +12,6 @@ declare module 'vitest' {
 		variants: ProjectVariant[];
 	}
 }
-export declare function setupGlobal({
-	TEST_DIR,
-	pre,
-	post
-}: {
-	TEST_DIR: string;
-	pre?: () => Promise<void>;
-	post?: () => Promise<void>;
-}): ({ provide }: TestProject) => Promise<() => Promise<void>>;
-export type Fixtures = {
-	page: Page;
-	cwd(addonTestCase: AddonTestCase<any>): string;
-};
 export type AddonTestCase<Addons extends AddonMap> = {
 	variant: ProjectVariant;
 	kind: {
@@ -38,13 +19,16 @@ export type AddonTestCase<Addons extends AddonMap> = {
 		options: OptionMap<Addons>;
 	};
 };
-export type SetupTestOptions<Addons extends AddonMap> = {
-	kinds: Array<AddonTestCase<Addons>['kind']>;
-	filter?: (addonTestCase: AddonTestCase<Addons>) => boolean;
-	browser?: boolean;
-	install?: boolean;
-	preAdd?: (o: { addonTestCase: AddonTestCase<Addons>; cwd: string }) => Promise<void> | void;
+export type CreateProject = (options: {
+	testId: string;
+	variant: ProjectVariant;
+	clean?: boolean;
+}) => string;
+export type Fixtures = {
+	page: Page;
+	cwd(addonTestCase: AddonTestCase<any>): string;
 };
+export type PlaywrightContext = Pick<typeof import('@playwright/test'), 'chromium'>;
 export type PrepareServerOptions = {
 	cwd: string;
 	page: Page;
@@ -56,14 +40,14 @@ export type PrepareServerReturn = {
 	url: string;
 	close: () => Promise<void>;
 };
-export declare function prepareServer({
-	cwd,
-	page,
-	buildCommand,
-	previewCommand,
-	expect
-}: PrepareServerOptions): Promise<PrepareServerReturn>;
-export type PlaywrightContext = Pick<typeof import('@playwright/test'), 'chromium'>;
+export type ProjectVariant = 'kit-js' | 'kit-ts' | 'vite-js' | 'vite-ts';
+export type SetupTestOptions<Addons extends AddonMap> = {
+	kinds: Array<AddonTestCase<Addons>['kind']>;
+	filter?: (addonTestCase: AddonTestCase<Addons>) => boolean;
+	browser?: boolean;
+	install?: boolean;
+	preAdd?: (o: { addonTestCase: AddonTestCase<Addons>; cwd: string }) => Promise<void> | void;
+};
 export type VitestContext = Pick<
 	typeof import('vitest'),
 	'inject' | 'test' | 'beforeAll' | 'beforeEach' | 'expect'
@@ -79,5 +63,21 @@ export declare function createSetupTest(
 	testCases: Array<AddonTestCase<AddonMap>>;
 	prepareServer: typeof prepareServer;
 };
-export {};
+export declare function prepareServer({
+	cwd,
+	page,
+	buildCommand,
+	previewCommand,
+	expect
+}: PrepareServerOptions): Promise<PrepareServerReturn>;
+export declare function setupGlobal({
+	TEST_DIR,
+	pre,
+	post
+}: {
+	TEST_DIR: string;
+	pre?: () => Promise<void>;
+	post?: () => Promise<void>;
+}): ({ provide }: TestProject) => Promise<() => Promise<void>>;
+export declare const variants: ProjectVariant[];
 ```
