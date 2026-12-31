@@ -53,6 +53,44 @@ export function migrateAppState(ast: AstTypes.Program, fragment: SvelteAst.Fragm
 	derefStores(ast, locals, state);
 	derefStores(fragment, locals, state);
 
+	// flag manual-store usage that can't be auto-migrated (mirrors migrateAppStateModule)
+	const storeNames = new Set<string>();
+	for (const local of locals.values()) {
+		if (local.store !== 'getStores') storeNames.add(local.name);
+	}
+	Walker.walk(ast as AstTypes.Node, null, {
+		MemberExpression(node, ctx) {
+			if (
+				node.object.type === 'Identifier' &&
+				storeNames.has(node.object.name) &&
+				node.property.type === 'Identifier' &&
+				node.property.name === 'subscribe'
+			) {
+				addMigrationTask(
+					'convert `' + node.object.name + '.subscribe(...)` to a rune (`$derived`/`$effect`)',
+					{ fragment }
+				);
+			}
+			ctx.next();
+		},
+		CallExpression(node, ctx) {
+			if (
+				node.callee.type === 'Identifier' &&
+				node.callee.name === 'get' &&
+				node.arguments[0]?.type === 'Identifier' &&
+				storeNames.has(node.arguments[0].name)
+			) {
+				addMigrationTask(
+					'replace `get(' +
+						node.arguments[0].name +
+						')` - read the value directly (no longer a store)',
+					{ fragment }
+				);
+			}
+			ctx.next();
+		}
+	});
+
 	if (state.needsNavigatingReview) {
 		addMigrationTask(NAVIGATING_REVIEW_MESSAGE, { fragment });
 	}
