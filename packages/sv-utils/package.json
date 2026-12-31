@@ -46,7 +46,7 @@
 		"esrap": "^2.4.2",
 		"package-manager-detector": "^1.9.0",
 		"smol-toml": "^1.9.1",
-		"svelte": "^5.59.2",
+		"svelte": "^5.64.0",
 		"verkit": "^0.5.0",
 		"yaml": "^2.9.1",
 		"zimmerframe": "^1.1.5"

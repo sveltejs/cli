@@ -33,7 +33,7 @@
 		"eslint-plugin-svelte": "^3.24.1",
 		"oxfmt": "^0.78.0",
 		"sv": "workspace:*",
-		"svelte": "^5.59.2",
+		"svelte": "^5.64.0",
 		"tsdown": "^0.23.7",
 		"typescript": "^6.0.3",
 		"typescript-eslint": "^8.75.0",
