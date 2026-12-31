@@ -224,8 +224,6 @@ export default defineConfig([
 				'@jridgewell/trace-mapping',
 				'@sveltejs/acorn-typescript',
 				'acorn',
-				'aria-query',
-				'axobject-query',
 				'decircular',
 				'dedent',
 				'diff',
