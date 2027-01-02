@@ -85,16 +85,13 @@ export const migrate = new Command('migrate')
 	.action((migrationName, options) => {
 		exitOnInstallConflict(process.argv);
 
-		const result = v.safeParse(MigrationName, migrationName);
-		let verifiedMigrationName: string | undefined;
+		const name_result = v.safeParse(MigrationName, migrationName);
 
-		if (!result.success) {
-			const available = migrations.map((m) => m.id).join(', ');
-			const message = `Unknown migration "${migrationName}". Available migrations: ${available}`;
-			if (!process.stdin.isTTY) common.errorAndExit(message);
-			p.log.warn(message);
-		} else {
-			verifiedMigrationName = result.output;
+		const available = migrations.map((m) => m.id).join(', ');
+		if (!name_result.success && !process.stdin.isTTY) {
+			common.errorAndExit(
+				`Unknown migration "${migrationName}". Available migrations: ${available}`
+			);
 		}
 
 		const verifiedOptions = v.parse(Options, options);
@@ -106,6 +103,13 @@ export const migrate = new Command('migrate')
 			if (verifiedOptions.tasks?.length !== 0) {
 				const verifications = [...verifyCleanWorkingDirectory(options.cwd, options.gitCheck)];
 				await common.runAndValidateVerifications(verifications);
+			}
+
+			let verifiedMigrationName = name_result.success ? name_result.output : undefined;
+
+			// still running past the check above means a terminal is attached
+			if (!name_result.success) {
+				p.log.warn(`Unknown migration "${migrationName}". Available migrations: ${available}`);
 			}
 
 			if (!verifiedMigrationName) {
