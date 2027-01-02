@@ -45,13 +45,13 @@ const migrations = [
 	package4,
 	...legacyMigrations
 ] as const;
-const MigrationScheme = v.optional(v.picklist(migrations.map((m) => m.id)));
+const MigrationName = v.optional(v.picklist(migrations.map((m) => m.id)));
 
 export function normalizeTasksOption(tasks: string[] | true | undefined) {
 	return tasks === true ? [] : tasks;
 }
 
-const OptionsSchema = v.strictObject({
+const Options = v.strictObject({
 	cwd: v.optional(v.string(), './'),
 	files: v.optional(v.string()),
 	gitCheck: v.boolean(),
@@ -63,7 +63,7 @@ const OptionsSchema = v.strictObject({
 	updateCatalogs: v.optional(v.boolean(), false),
 	install: v.optional(v.union([v.boolean(), v.picklist(AGENT_NAMES)]), true)
 });
-type Options = v.InferOutput<typeof OptionsSchema>;
+type Options = v.InferOutput<typeof Options>;
 
 export const migrate = new Command('migrate')
 	.description('a CLI for migrating Svelte(Kit) codebases')
@@ -85,7 +85,7 @@ export const migrate = new Command('migrate')
 	.action((migrationName, options) => {
 		exitOnInstallConflict(process.argv);
 
-		const result = v.safeParse(MigrationScheme, migrationName);
+		const result = v.safeParse(MigrationName, migrationName);
 		let verifiedMigrationName: string | undefined;
 
 		if (!result.success) {
@@ -95,7 +95,7 @@ export const migrate = new Command('migrate')
 			verifiedMigrationName = result.output;
 		}
 
-		const verifiedOptions = v.parse(OptionsSchema, options);
+		const verifiedOptions = v.parse(Options, options);
 
 		common.runCommand(async () => {
 			const pkg = ensureValidWorkspace(verifiedOptions.cwd);
