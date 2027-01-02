@@ -133,18 +133,15 @@ export const migrate = new Command('migrate')
 			const migration = migrations.find((m) => m.id === verifiedMigrationName);
 			if (!migration) {
 				common.errorAndExit(`Migration ${verifiedMigrationName} not found`);
-				return;
 			}
 			const legacyMigration = migration.legacy ?? false;
 			if (legacyMigration && verifiedOptions.tasks !== undefined) {
 				common.errorAndExit(`The migration ${migration.id} does not support task selection.`);
-				return;
 			}
 			if (verifiedOptions.tasks?.length === 0) {
 				const allTasks = await collectMigrationTasks(migration, verifiedOptions.cwd);
 				if (allTasks.length === 0) {
 					common.errorAndExit(`Migration "${migration.id}" did not return any tasks.`);
-					return;
 				}
 				p.note(formatAvailableTasks(allTasks), `Available tasks for ${migration.id}`, {
 					format: (line) => line
@@ -223,7 +220,6 @@ async function determineTasks(
 		});
 	} catch (err) {
 		common.errorAndExit(err instanceof Error ? err.message : String(err));
-		return;
 	}
 
 	if (requiredMigrations.length > 0) {
@@ -232,14 +228,12 @@ async function determineTasks(
 				', '
 			)}`
 		);
-		return;
 	}
 
 	const allTasks = await collectMigrationTasks(migration, options.cwd);
 
 	if (allTasks.length === 0) {
 		common.errorAndExit(`Migration "${migration.id}" did not return any tasks to run.`);
-		return;
 	}
 
 	const prerequisiteTasks = allTasks.filter((t) => t.prerequisite);
@@ -292,7 +286,6 @@ async function determineTasks(
 
 	if (tasksToRun.length === 0) {
 		common.errorAndExit('No tasks selected to run.');
-		return;
 	}
 
 	const recapMessage = tasksToRun
@@ -318,7 +311,6 @@ async function determineTasks(
 
 		if (!proceed) {
 			common.errorAndExit('Migration cancelled by the user.');
-			return;
 		}
 	}
 
