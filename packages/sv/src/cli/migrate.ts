@@ -91,9 +91,7 @@ export const migrate = new Command('migrate')
 			p.log.warn(`Unknown migration "${migrationName}". Available migrations: ${available}`);
 		}
 
-		let verifiedMigrationName: string | symbol | undefined = result.success
-			? result.output
-			: undefined;
+		let verifiedMigrationName: string | undefined = result.success ? result.output : undefined;
 
 		const verifiedOptions = v.parse(OptionsSchema, options);
 
@@ -113,7 +111,7 @@ export const migrate = new Command('migrate')
 					message,
 					'Pass the migration as an argument, e.g. "sv migrate <migration>".'
 				);
-				verifiedMigrationName = await p.autocomplete({
+				const selection = await p.autocomplete({
 					message,
 					options: migrations.map((m) => ({
 						value: m.id,
@@ -121,16 +119,18 @@ export const migrate = new Command('migrate')
 						hint: m.description
 					}))
 				});
-			}
 
-			if (p.isCancel(verifiedMigrationName)) {
-				p.cancel('Operation cancelled.');
-				process.exit(1);
+				if (p.isCancel(selection)) {
+					p.cancel('Operation cancelled.');
+					process.exit(1);
+				}
+
+				verifiedMigrationName = selection;
 			}
 
 			const migration = migrations.find((m) => m.id === verifiedMigrationName);
 			if (!migration) {
-				common.errorAndExit(`Migration ${String(verifiedMigrationName)} not found`);
+				common.errorAndExit(`Migration ${verifiedMigrationName} not found`);
 				return;
 			}
 			const legacyMigration = migration.legacy ?? false;
