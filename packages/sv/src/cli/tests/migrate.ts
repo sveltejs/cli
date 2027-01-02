@@ -1,4 +1,5 @@
 import process from 'node:process';
+import * as p from '@clack/prompts';
 import type { AstTypes, Comments } from '@sveltejs/sv-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasInstallConflict } from '../../core/package-manager.ts';
@@ -15,6 +16,11 @@ import {
 	selectTasksFromArgs
 } from '../migrate.ts';
 
+vi.mock('@clack/prompts', async (importOriginal) => {
+	const actual = await importOriginal<typeof p>();
+	return { ...actual, autocomplete: vi.fn() };
+});
+
 const selectableTasks: TaskWithOptions[] = [
 	{
 		id: 'svelte-config',
@@ -30,6 +36,10 @@ const selectableTasks: TaskWithOptions[] = [
 	}
 ];
 
+function mock_tty(value: boolean) {
+	Object.defineProperty(process.stdin, 'isTTY', { value, configurable: true });
+}
+
 function mockExit() {
 	vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 	vi.spyOn(process, 'exit').mockImplementation(((code: string | number | null | undefined) => {
@@ -37,8 +47,12 @@ function mockExit() {
 	}) as never);
 }
 
+const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
 afterEach(() => {
 	vi.restoreAllMocks();
+	// `vi.restoreAllMocks` doesn't undo `Object.defineProperty` on `process.stdin`, so we do it manually
+	if (originalIsTTY) Object.defineProperty(process.stdin, 'isTTY', originalIsTTY);
+	else Reflect.deleteProperty(process.stdin, 'isTTY');
 });
 
 describe('--tasks option', () => {
@@ -136,5 +150,38 @@ describe('hasInstallConflict', () => {
 	it('allows either install option by itself', () => {
 		expect(hasInstallConflict(['sv', 'migrate', '--install', 'pnpm'])).toBe(false);
 		expect(hasInstallConflict(['sv', 'migrate', '--no-install'])).toBe(false);
+	});
+});
+
+describe('unknown migration argument', () => {
+	it('exits when no terminal is attached', () => {
+		mockExit();
+		const error = vi.spyOn(p.log, 'error');
+		mock_tty(false);
+		expect(() => migrate.parse(['banana'], { from: 'user' })).toThrow('exit 1');
+		expect(error).toHaveBeenCalledWith(
+			expect.stringContaining('Unknown migration "banana". Available migrations:')
+		);
+	});
+
+	it('warns and continues to the picker when terminal is attached', async () => {
+		mockExit();
+		mock_tty(true);
+		vi.mocked(p.autocomplete).mockReturnValue(new Promise(() => {}));
+		migrate.parse(['banana', '--no-git-check'], { from: 'user' });
+		await vi.waitFor(() => expect(p.autocomplete).toHaveBeenCalled());
+	});
+
+	it("doesn't warn for a known migration", async () => {
+		mockExit();
+		const warn = vi.spyOn(p.log, 'warn');
+		const error = vi.spyOn(p.log, 'error');
+		// `--tasks` on a legacy migration stops the run right after the argument
+		// is resolved, before any migration work happens
+		migrate.parse(['svelte-4', '--no-git-check', '--tasks', 'x'], { from: 'user' });
+		await vi.waitFor(() =>
+			expect(error).toHaveBeenCalledWith(expect.stringContaining('does not support task selection'))
+		);
+		expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Unknown migration'));
 	});
 });

@@ -45,13 +45,13 @@ const migrations = [
 	package4,
 	...legacyMigrations
 ] as const;
-const MigrationScheme = v.optional(v.picklist(migrations.map((m) => m.id)));
+const MigrationName = v.optional(v.picklist(migrations.map((m) => m.id)));
 
 export function normalizeTasksOption(tasks: string[] | true | undefined) {
 	return tasks === true ? [] : tasks;
 }
 
-const OptionsSchema = v.strictObject({
+const Options = v.strictObject({
 	cwd: v.optional(v.string(), './'),
 	files: v.optional(v.string()),
 	gitCheck: v.boolean(),
@@ -63,7 +63,7 @@ const OptionsSchema = v.strictObject({
 	updateCatalogs: v.optional(v.boolean(), false),
 	install: v.optional(v.union([v.boolean(), v.picklist(AGENT_NAMES)]), true)
 });
-type Options = v.InferOutput<typeof OptionsSchema>;
+type Options = v.InferOutput<typeof Options>;
 
 export const migrate = new Command('migrate')
 	.description('a CLI for migrating Svelte(Kit) codebases')
@@ -85,21 +85,31 @@ export const migrate = new Command('migrate')
 	.action((migrationName, options) => {
 		exitOnInstallConflict(process.argv);
 
-		let verifiedMigrationName: string | symbol | undefined = v.parse(
-			MigrationScheme,
-			migrationName
-		);
+		const name_result = v.safeParse(MigrationName, migrationName);
 
-		const verifiedOptions = v.parse(OptionsSchema, options);
+		const available = migrations.map((m) => m.id).join(', ');
+		if (!name_result.success && !process.stdin.isTTY) {
+			common.errorAndExit(
+				`Unknown migration "${migrationName}". Available migrations: ${available}`
+			);
+		}
+
+		const verifiedOptions = v.parse(Options, options);
 
 		common.runCommand(async () => {
 			const pkg = ensureValidWorkspace(verifiedOptions.cwd);
-			if (!pkg) return;
 
 			// verifications
 			if (verifiedOptions.tasks?.length !== 0) {
 				const verifications = [...verifyCleanWorkingDirectory(options.cwd, options.gitCheck)];
 				await common.runAndValidateVerifications(verifications);
+			}
+
+			let verifiedMigrationName = name_result.success ? name_result.output : undefined;
+
+			// still running past the check above means a terminal is attached
+			if (!name_result.success) {
+				p.log.warn(`Unknown migration "${migrationName}". Available migrations: ${available}`);
 			}
 
 			if (!verifiedMigrationName) {
@@ -108,7 +118,7 @@ export const migrate = new Command('migrate')
 					message,
 					'Pass the migration as an argument, e.g. "sv migrate <migration>".'
 				);
-				verifiedMigrationName = await p.autocomplete({
+				const selection = await p.autocomplete({
 					message,
 					options: migrations.map((m) => ({
 						value: m.id,
@@ -116,28 +126,27 @@ export const migrate = new Command('migrate')
 						hint: m.description
 					}))
 				});
-			}
 
-			if (p.isCancel(verifiedMigrationName)) {
-				p.cancel('Operation cancelled.');
-				process.exit(1);
+				if (p.isCancel(selection)) {
+					p.cancel('Operation cancelled.');
+					process.exit(1);
+				}
+
+				verifiedMigrationName = selection;
 			}
 
 			const migration = migrations.find((m) => m.id === verifiedMigrationName);
 			if (!migration) {
-				common.errorAndExit(`Migration ${String(verifiedMigrationName)} not found`);
-				return;
+				common.errorAndExit(`Migration ${verifiedMigrationName} not found`);
 			}
 			const legacyMigration = migration.legacy ?? false;
 			if (legacyMigration && verifiedOptions.tasks !== undefined) {
 				common.errorAndExit(`The migration ${migration.id} does not support task selection.`);
-				return;
 			}
 			if (verifiedOptions.tasks?.length === 0) {
 				const allTasks = await collectMigrationTasks(migration, verifiedOptions.cwd);
 				if (allTasks.length === 0) {
 					common.errorAndExit(`Migration "${migration.id}" did not return any tasks.`);
-					return;
 				}
 				p.note(formatAvailableTasks(allTasks), `Available tasks for ${migration.id}`, {
 					format: (line) => line
@@ -146,7 +155,6 @@ export const migrate = new Command('migrate')
 			}
 
 			const tasks = await determineTasks(migration, verifiedOptions, pkg);
-			if (!tasks) return;
 
 			resetMigrationTaskCount();
 			await applyTasks(verifiedOptions, tasks, legacyMigration);
@@ -185,7 +193,7 @@ export const migrate = new Command('migrate')
 		});
 	});
 
-function ensureValidWorkspace(cwd: string): Package | undefined {
+function ensureValidWorkspace(cwd: string): Package {
 	// each migration's `setup` decides what it actually needs; here we only
 	// require a package.json to exist (loadPackageJson throws when it doesn't)
 	try {
@@ -202,7 +210,7 @@ async function determineTasks(
 	migration: Migration,
 	options: Options,
 	pkg: Package
-): Promise<TaskWithOptions[] | undefined> {
+): Promise<TaskWithOptions[]> {
 	const requiredMigrations: string[] = [];
 	try {
 		const { dependencyVersion } = await createWorkspace({ cwd: options.cwd });
@@ -216,7 +224,6 @@ async function determineTasks(
 		});
 	} catch (err) {
 		common.errorAndExit(err instanceof Error ? err.message : String(err));
-		return;
 	}
 
 	if (requiredMigrations.length > 0) {
@@ -225,14 +232,12 @@ async function determineTasks(
 				', '
 			)}`
 		);
-		return;
 	}
 
 	const allTasks = await collectMigrationTasks(migration, options.cwd);
 
 	if (allTasks.length === 0) {
 		common.errorAndExit(`Migration "${migration.id}" did not return any tasks to run.`);
-		return;
 	}
 
 	const prerequisiteTasks = allTasks.filter((t) => t.prerequisite);
@@ -285,7 +290,6 @@ async function determineTasks(
 
 	if (tasksToRun.length === 0) {
 		common.errorAndExit('No tasks selected to run.');
-		return;
 	}
 
 	const recapMessage = tasksToRun
@@ -311,7 +315,6 @@ async function determineTasks(
 
 		if (!proceed) {
 			common.errorAndExit('Migration cancelled by the user.');
-			return;
 		}
 	}
 

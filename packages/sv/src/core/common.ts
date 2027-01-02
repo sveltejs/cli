@@ -322,7 +322,7 @@ export function updateLibraryBuild(projectPath: string, packageManager: AgentNam
 	}
 }
 
-export function errorAndExit(message: string) {
+export function errorAndExit(message: string): never {
 	const [firstLine, ...restLines] = message.split('\n');
 
 	p.log.error(firstLine);
