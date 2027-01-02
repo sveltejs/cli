@@ -90,7 +90,9 @@ export const migrate = new Command('migrate')
 
 		if (!result.success) {
 			const available = migrations.map((m) => m.id).join(', ');
-			p.log.warn(`Unknown migration "${migrationName}". Available migrations: ${available}`);
+			const message = `Unknown migration "${migrationName}". Available migrations: ${available}`;
+			if (!process.stdin.isTTY) common.errorAndExit(message);
+			p.log.warn(message);
 		} else {
 			verifiedMigrationName = result.output;
 		}

@@ -145,8 +145,18 @@ describe('hasInstallConflict', () => {
 	});
 });
 
-describe('migration argument', () => {
-	it('opens the picker for an unknown migration', async () => {
+describe('unknown migration argument', () => {
+	it('exits when no terminal is attached', () => {
+		mockExit();
+		const error = vi.spyOn(p.log, 'error');
+		Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+		expect(() => migrate.parse(['banana'], { from: 'user' })).toThrow('exit 1');
+		expect(error).toHaveBeenCalledWith(
+			expect.stringContaining('Unknown migration "banana". Available migrations:')
+		);
+	});
+
+	it('warns and continues to the picker when terminal is attached', async () => {
 		mockExit();
 		Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
 		vi.mocked(p.autocomplete).mockReturnValue(new Promise(() => {}));
