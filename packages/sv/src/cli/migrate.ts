@@ -86,12 +86,14 @@ export const migrate = new Command('migrate')
 		exitOnInstallConflict(process.argv);
 
 		const result = v.safeParse(MigrationScheme, migrationName);
+		let verifiedMigrationName: string | undefined;
+
 		if (!result.success) {
 			const available = migrations.map((m) => m.id).join(', ');
 			p.log.warn(`Unknown migration "${migrationName}". Available migrations: ${available}`);
+		} else {
+			verifiedMigrationName = result.output;
 		}
-
-		let verifiedMigrationName: string | undefined = result.success ? result.output : undefined;
 
 		const verifiedOptions = v.parse(OptionsSchema, options);
 
