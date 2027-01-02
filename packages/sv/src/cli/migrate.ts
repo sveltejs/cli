@@ -99,7 +99,6 @@ export const migrate = new Command('migrate')
 
 		common.runCommand(async () => {
 			const pkg = ensureValidWorkspace(verifiedOptions.cwd);
-			if (!pkg) return;
 
 			// verifications
 			if (verifiedOptions.tasks?.length !== 0) {
@@ -150,7 +149,6 @@ export const migrate = new Command('migrate')
 			}
 
 			const tasks = await determineTasks(migration, verifiedOptions, pkg);
-			if (!tasks) return;
 
 			resetMigrationTaskCount();
 			await applyTasks(verifiedOptions, tasks, legacyMigration);
@@ -189,7 +187,7 @@ export const migrate = new Command('migrate')
 		});
 	});
 
-function ensureValidWorkspace(cwd: string): Package | undefined {
+function ensureValidWorkspace(cwd: string): Package {
 	// each migration's `setup` decides what it actually needs; here we only
 	// require a package.json to exist (loadPackageJson throws when it doesn't)
 	try {
@@ -206,7 +204,7 @@ async function determineTasks(
 	migration: Migration,
 	options: Options,
 	pkg: Package
-): Promise<TaskWithOptions[] | undefined> {
+): Promise<TaskWithOptions[]> {
 	const requiredMigrations: string[] = [];
 	try {
 		const { dependencyVersion } = await createWorkspace({ cwd: options.cwd });
